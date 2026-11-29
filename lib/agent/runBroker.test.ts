@@ -79,6 +79,44 @@ describe("runBroker", () => {
     expect(p.onPersist).toHaveBeenCalledOnce();
   });
 
+  it("emits done only once the run is over and persisted, so a message sent on done starts a new run", async () => {
+    // The runner's finally commits the workspace snapshot after yielding `done`; this gate stands in for it.
+    const commit = deferred();
+    const run = async function* () {
+      try {
+        yield { type: "token", content: "hello" } as AgentEvent;
+        yield { type: "done" } as AgentEvent;
+      } finally {
+        await commit.promise;
+      }
+    } as unknown as typeof import("./runner").runAgent;
+    const quick = async function* () {
+      yield { type: "done" } as AgentEvent;
+    } as unknown as typeof import("./runner").runAgent;
+    const p = params(run);
+
+    broker.startRun(p);
+    const received: AgentEvent[] = [];
+    let onDone: { running: boolean; persisted: boolean; next: ReturnType<typeof broker.startRun> } | null = null;
+    broker.subscribe(p.workspaceId, p.conversationId, (event) => {
+      received.push(event);
+      if (event.type !== "done") return;
+      onDone = {
+        running: broker.isRunning(p.workspaceId, p.conversationId),
+        persisted: vi.mocked(p.onPersist!).mock.calls.length === 1,
+        next: broker.startRun({ ...p, userInput: "second", run: quick }),
+      };
+    });
+    await tick();
+    expect(received).toEqual([{ type: "token", content: "hello" }]);
+    expect(broker.isRunning(p.workspaceId, p.conversationId)).toBe(true);
+
+    commit.resolve();
+    await tick();
+    expect(received.filter((e) => e.type === "done")).toHaveLength(1);
+    expect(onDone).toMatchObject({ running: false, persisted: true, next: { alreadyRunning: false } });
+  });
+
   it("fans the same live events out to multiple subscribers", async () => {
     const gate = deferred();
     const run = async function* () {

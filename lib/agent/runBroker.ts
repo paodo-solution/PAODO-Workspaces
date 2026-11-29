@@ -189,8 +189,7 @@ export function startRun(params: StartRunParams): {
     let sentDone = false;
     let recordedError = false;
     let terminalStatus: AgentRunStatus = "success";
-    const publish = (event: AgentEvent) => {
-      terminalStatus = statusFromEvent(terminalStatus, event);
+    const emit = (event: AgentEvent) => {
       session.buffer.push(event);
       for (const sub of session.subscribers) {
         try {
@@ -199,6 +198,16 @@ export function startRun(params: StartRunParams): {
           log.warn({ err }, "subscriber threw");
         }
       }
+    };
+    // `done` is held back and emitted in the finally, once the run is over and persisted: a client that
+    // sends again on `done` (the chat composer re-enables) must not find the run still closing and get a 409.
+    const publish = (event: AgentEvent) => {
+      terminalStatus = statusFromEvent(terminalStatus, event);
+      if (event.type === "done") {
+        sentDone = true;
+        return;
+      }
+      emit(event);
       if (event.type === "turn_usage") recordUsage(sessionId, event);
       if (event.type === "error" && !recordedError) {
         recordedError = true;
@@ -207,7 +216,6 @@ export function startRun(params: StartRunParams): {
         // is re-opened — or opened for the first time, for a run started through the API.
         noteRunError(params.messages, event.message);
       }
-      if (event.type === "done") sentDone = true;
     };
     const publishTimeout = () => {
       if (sentDone) return;
@@ -337,6 +345,8 @@ export function startRun(params: StartRunParams): {
           "persist on run end failed",
         );
       }
+      // No await since `status = "done"`: a subscriber sees either a running run or `done` in its replay.
+      emit({ type: "done" });
       publishAppEvent({ type: "run_ended", workspaceId: params.workspaceId, conversationId: params.conversationId });
       finishUsageSession(sessionId, terminalStatus);
       log.info(
