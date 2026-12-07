@@ -74,7 +74,7 @@
     "remark-gfm": "^4.0.1",
     "tar-stream": "^3.2.1",
     "tsx": "^4.23.15",
-    "ws": "^8.22.0",
+    "ws": "^8.23.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
