@@ -1,9 +1,5 @@
-# Development overlay. Runs the same topology as a deployment — socket proxy, credproxy sidecar,
-# named volumes, volume-subpath mounts — with the working tree mounted over /app so Next compiles
-# on demand. This is what `npm run dev` uses; docker-compose.yml alone is what a server runs.
-#
-# Both axes are set independently here: NODE_ENV stays unset for hot reload, WORKSPACES_VOLUME_NAME
-# stays inherited so the container behaves as a deployed one. See lib/infra/runtimeMode.ts.
+# Dev overlay for `npm run dev`: the deployed topology with the working tree mounted over /app for on-demand compiles.
+# NODE_ENV stays unset for hot reload; WORKSPACES_VOLUME_NAME is inherited as deployed (lib/infra/runtimeMode.ts).
 services:
   app:
     build:
@@ -13,14 +9,8 @@ services:
       - NODE_ENV=development
     volumes:
       - .:/app
-      # Anonymous volumes shadowing the bind. node_modules must stay the image's linux/arm64 build —
-      # the host tree holds darwin binaries for better-sqlite3 and would fail to load. .next is kept
-      # out of the working tree so a dev compile never collides with a `npm run build` artifact.
-      # Compose keeps a container's anonymous volumes when it recreates it, so node_modules would
-      # stay the first build's and hide every later image's dependencies. `npm run dev` therefore
-      # builds, then removes the app container with its anonymous volumes (`rm -fsv app`), then
-      # starts: each start takes the image's node_modules, and no orphaned volume is left behind.
-      # --renew-anon-volumes is not used for this: it orphans the old volumes, ~650 MB a start.
+      # Anonymous volumes hide the host's darwin node_modules and keep .next out of the tree. `npm run dev`
+      # drops them (`rm -fsv app`) before `up`, since Compose would otherwise keep the first build's node_modules.
       - /app/node_modules
       - /app/.next
     # Next's dev compiler is heavier than the built server it replaces.
