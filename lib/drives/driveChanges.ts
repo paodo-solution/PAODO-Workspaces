@@ -1,6 +1,8 @@
 // What a push changed on a drive: the app lists the drive before and after the cage and compares. It never
 // reads a file or follows a link, and the cage cannot fake a change time (cp -p and touch set mtime only).
+import { execFile, spawn } from "child_process";
 import fs from "fs/promises";
+import os from "os";
 import { RootedDir } from "@/lib/files/rootedFs";
 
 /** Past this many entries the drive is not listed, and the push says its overwrites went unchecked. */
@@ -21,6 +23,82 @@ class TooManyEntries extends Error {}
 
 /** Undefined when the drive is too large or could not be read: a failed listing never blocks the push. */
 export async function snapshotDrive(
+  driveDir: string,
+  maxEntries = DRIVE_SNAPSHOT_MAX_ENTRIES,
+): Promise<DriveSnapshot | undefined> {
+  return (await findPrints()) ? snapshotWithFind(driveDir, maxEntries) : snapshotByWalk(driveDir, maxEntries);
+}
+
+let printing: Promise<boolean> | undefined;
+
+// GNU find (the app's image, CI) and bfs list ~100k files several times faster than a walk paying an lstat
+// round trip per file, without holding the event loop; BSD find has no -printf, so a stock macOS walks.
+function findPrints(): Promise<boolean> {
+  printing ??= new Promise((resolve) => {
+    execFile("find", [os.tmpdir(), "-maxdepth", "0", "-printf", "%y"], (err, stdout) =>
+      resolve(!err && stdout === "d"),
+    );
+  });
+  return printing;
+}
+
+// One NUL-ended record per entry, so any name parses: its type, its stamp, then its drive-relative path.
+const FIND_FORMAT = "%y %i:%s:%C@ %P\\0";
+// The one error a listing outlives: an entry another agent removed between find reading its folder and its stat.
+const VANISHED = /no such file or directory/i;
+const MAX_FIND_ERRORS = 4_096;
+
+export async function snapshotWithFind(
+  driveDir: string,
+  maxEntries = DRIVE_SNAPSHOT_MAX_ENTRIES,
+): Promise<DriveSnapshot | undefined> {
+  const root = await fs.lstat(driveDir).catch(() => undefined);
+  if (!root?.isDirectory()) return undefined;
+  return new Promise((resolve) => {
+    const snapshot: DriveSnapshot = new Map();
+    let seen = 0;
+    let tooMany = false;
+    let rest = Buffer.alloc(0);
+    let errors = "";
+    const proc = spawn("find", ["-P", driveDir, "-mindepth", "1", "-printf", FIND_FORMAT], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, LC_ALL: "C" },
+    });
+    proc.stdout.on("data", (chunk: Buffer) => {
+      if (tooMany) return;
+      const buf = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+      let start = 0;
+      for (let end = buf.indexOf(0); end !== -1; end = buf.indexOf(0, start)) {
+        const record = buf.toString("utf8", start, end);
+        start = end + 1;
+        if (++seen > maxEntries) {
+          tooMany = true;
+          proc.kill();
+          return;
+        }
+        if (record[0] === "d") continue;
+        const stampEnd = record.indexOf(" ", 2);
+        snapshot.set(record.slice(stampEnd + 1), record.slice(2, stampEnd));
+      }
+      rest = Buffer.from(buf.subarray(start));
+    });
+    proc.stderr.on("data", (chunk: Buffer) => {
+      if (errors.length < MAX_FIND_ERRORS) errors += chunk.toString();
+    });
+    proc.on("error", () => resolve(undefined));
+    proc.on("close", (code) => {
+      const vanishedOnly =
+        errors.length < MAX_FIND_ERRORS &&
+        errors
+          .trim()
+          .split("\n")
+          .every((l) => VANISHED.test(l));
+      resolve(tooMany || (code !== 0 && !vanishedOnly) ? undefined : snapshot);
+    });
+  });
+}
+
+export async function snapshotByWalk(
   driveDir: string,
   maxEntries = DRIVE_SNAPSHOT_MAX_ENTRIES,
 ): Promise<DriveSnapshot | undefined> {

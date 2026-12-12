@@ -1,6 +1,7 @@
-// What a push reports it changed on a drive, on a real folder: overwrites whatever the tool, deletions,
-// new files, a link never followed, and a drive too large to list.
+// What a push reports it changed on a drive, on a real folder and with both ways of listing it: overwrites
+// whatever the tool, deletions, new files, any name, a link never followed, and a drive too large to list.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { execFileSync } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -8,7 +9,9 @@ import {
   DRIVE_CHANGES_LISTED,
   diffDriveSnapshots,
   formatDriveChanges,
+  snapshotByWalk,
   snapshotDrive,
+  snapshotWithFind,
   type DriveSnapshot,
 } from "./driveChanges";
 
@@ -21,11 +24,21 @@ function put(rel: string, content = "v1") {
   fs.writeFileSync(path.join(DRIVE, rel), content);
 }
 
-async function snap(): Promise<DriveSnapshot> {
-  const snapshot = await snapshotDrive(DRIVE);
-  if (!snapshot) throw new Error("snapshot failed");
-  return snapshot;
+/** Whether this machine's find can list a drive (GNU find, bfs); a stock macOS find cannot, and walks. */
+function findPrints(): boolean {
+  try {
+    const out = execFileSync("find", [os.tmpdir(), "-maxdepth", "0", "-printf", "%y"], { stdio: "pipe" });
+    return out.toString() === "d";
+  } catch {
+    return false;
+  }
 }
+
+type List = typeof snapshotDrive;
+const LISTINGS: Array<{ method: string; list: List }> = [
+  ...(findPrints() ? [{ method: "find", list: snapshotWithFind }] : []),
+  { method: "a walk", list: snapshotByWalk },
+];
 
 // Some filesystems stamp change times coarsely; a real push waits far longer for its cage to start.
 const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -35,7 +48,13 @@ beforeEach(() => {
   fs.mkdirSync(DRIVE);
 });
 
-describe("snapshotDrive and diffDriveSnapshots", () => {
+describe.each(LISTINGS)("listing a drive with $method, and diffDriveSnapshots", ({ list }) => {
+  async function snap(): Promise<DriveSnapshot> {
+    const snapshot = await list(DRIVE);
+    if (!snapshot) throw new Error("snapshot failed");
+    return snapshot;
+  }
+
   it("reports nothing when nothing changed", async () => {
     put("a.json");
     put("deep/b.json");
@@ -90,13 +109,26 @@ describe("snapshotDrive and diffDriveSnapshots", () => {
     expect([...(await snap()).keys()]).toEqual(["bridge"]);
   });
 
+  it("reads any name, a space or a newline included", async () => {
+    put("a b/f 1.txt");
+    put("new\nline.txt");
+    expect([...(await snap()).keys()].sort()).toEqual(["a b/f 1.txt", "new\nline.txt"]);
+  });
+
   it("gives up on a drive past the entry cap, or one that cannot be read", async () => {
     put("a");
     put("b");
-    put("c");
-    expect(await snapshotDrive(DRIVE, 2)).toBeUndefined();
-    expect(await snapshotDrive(DRIVE, 3)).toBeDefined();
-    expect(await snapshotDrive(path.join(ROOT, "missing"))).toBeUndefined();
+    put("sub/c");
+    expect(await list(DRIVE, 3)).toBeUndefined();
+    expect(await list(DRIVE, 4)).toBeDefined();
+    expect(await list(path.join(ROOT, "missing"))).toBeUndefined();
+  });
+});
+
+describe("snapshotDrive", () => {
+  it("lists the drive with whichever method this machine has", async () => {
+    put("a.json");
+    expect([...((await snapshotDrive(DRIVE)) ?? new Map()).keys()]).toEqual(["a.json"]);
   });
 });
 
