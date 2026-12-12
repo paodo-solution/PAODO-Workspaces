@@ -5,7 +5,7 @@ import { StructuredTool } from "@langchain/core/tools";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { z } from "zod";
 import { isDriveWritable, resolveDriveDir } from "@/lib/drives/store";
-import type { DriveCageResult, IDriveSandbox } from "@/lib/infra/docker/driveSandbox";
+import type { DriveCageOutcome, DriveCageResult, IDriveSandbox } from "@/lib/infra/docker/driveSandbox";
 import { RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import {
   DRIVE_TERMINAL_FILE_MAX_BYTES,
@@ -62,13 +62,28 @@ function notStartedMessage(driveName: string, stderr: string): string {
 
 /** Turns a cage's result into the tool's text. Pure, so every note the agent can get is testable. */
 export function formatDriveTerminalResult(result: DriveCageResult, driveName: string, readOnly: boolean): string {
-  if (result.outcome === "busy") {
-    return `Error: every drive sandbox stayed busy for ${DRIVE_TERMINAL_SLOT_WAIT_MS / 1000}s. Try again in a moment.`;
+  const { outcome } = result;
+  switch (outcome) {
+    case "busy":
+      return `Error: every drive sandbox stayed busy for ${DRIVE_TERMINAL_SLOT_WAIT_MS / 1000}s. Try again in a moment.`;
+    case "aborted":
+      return "[killed] Stopped by user.";
+    case "not_started":
+      return notStartedMessage(driveName, stripNul(result.stderr).text);
+    case "exited":
+    case "timed_out":
+    case "disk_full": {
+      const end = endNote(outcome, result.code);
+      const lines = [...outputLines(result, driveName, readOnly), ...(end ? [end] : [])];
+      return lines.length ? lines.join("\n") : "(no output)";
+    }
+    default:
+      return unhandled(outcome);
   }
-  if (result.outcome === "aborted") return "[killed] Stopped by user.";
-  const stderrRaw = stripNul(result.stderr).text;
-  if (result.outcome === "not_started") return notStartedMessage(driveName, stderrRaw);
+}
 
+/** What a command that ran printed, with a note for each cut or refusal its output shows. */
+function outputLines(result: DriveCageResult, driveName: string, readOnly: boolean): string[] {
   const lines: string[] = [];
   // Binary output is dropped whole: it is noise in the agent's context, and it knows what to do instead.
   if (looksBinary(result.stdout)) {
@@ -85,6 +100,7 @@ export function formatDriveTerminalResult(result: DriveCageResult, driveName: st
     if (out.removed > 0) lines.push(`[${out.removed} null bytes removed]`);
   }
   if (result.stderrBytes > 0) {
+    const stderrRaw = stripNul(result.stderr).text;
     const cut =
       result.stderrBytes > result.stderr.length ? ` … (${formatOutputBytes(result.stderrBytes)} of stderr)` : "";
     lines.push(`[stderr]: ${stderrRaw.trim()}${cut}`);
@@ -97,19 +113,33 @@ export function formatDriveTerminalResult(result: DriveCageResult, driveName: st
       );
     }
   }
-  if (result.outcome === "disk_full") {
-    lines.push(
-      `[disk full] Under ${formatOutputBytes(RESERVED_FREE_BYTES)} free on the server: commands on writable drives ` +
-        "are stopped. Ask the user to free up space.",
-    );
-  } else if (result.outcome === "timed_out") {
-    lines.push(`[killed] Command stopped after ${DRIVE_TERMINAL_TIMEOUT_S}s. ${NARROW_IT}`);
-  } else if (result.code === 137) {
-    lines.push(`[killed] Most likely out of memory (the sandbox has ${DRIVE_TERMINAL_MEMORY}). ${NARROW_IT}`);
-  } else if (result.code !== 0) {
-    lines.push(`[exit code ${result.code}]`);
+  return lines;
+}
+
+type RanOutcome = Extract<DriveCageOutcome, "exited" | "timed_out" | "disk_full">;
+
+/** Why a command that ran ended as it did; nothing for a clean exit. */
+function endNote(outcome: RanOutcome, code: number | null): string | undefined {
+  switch (outcome) {
+    case "disk_full":
+      return (
+        `[disk full] Under ${formatOutputBytes(RESERVED_FREE_BYTES)} free on the server: commands on writable drives ` +
+        "are stopped. Ask the user to free up space."
+      );
+    case "timed_out":
+      return `[killed] Command stopped after ${DRIVE_TERMINAL_TIMEOUT_S}s. ${NARROW_IT}`;
+    case "exited":
+      if (code === 137)
+        return `[killed] Most likely out of memory (the sandbox has ${DRIVE_TERMINAL_MEMORY}). ${NARROW_IT}`;
+      return code === 0 ? undefined : `[exit code ${code}]`;
+    default:
+      return unhandled(outcome);
   }
-  return lines.length ? lines.join("\n") : "(no output)";
+}
+
+/** A new outcome without a case narrows to `never` here, so it fails the build instead of the agent. */
+function unhandled(outcome: never): never {
+  throw new Error(`unhandled drive_terminal outcome: ${String(outcome)}`);
 }
 
 export class DriveTerminalTool extends StructuredTool<typeof schema> {

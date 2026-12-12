@@ -23,10 +23,7 @@ import { AgentCallTool } from "./tools/agentCall";
 import { ListAgentsTool } from "./tools/listAgents";
 import { WorkspaceHistoryTool } from "./tools/workspaceHistory";
 import { WorkspaceRestoreTool } from "./tools/workspaceRestore";
-import { DriveTerminalTool } from "./tools/driveTerminal";
-import { DriveDownloadTool } from "./tools/driveDownload";
-import { DriveUploadTool } from "./tools/driveUpload";
-import { getDrivesForWorkspace, isDriveWritable } from "@/lib/drives/store";
+import { driveToolset } from "./driveToolset";
 import { isCaller } from "@/lib/agent/graph";
 import { defaultContainerManager } from "../infra/docker/defaultContainerManager";
 import { defaultDriveSandbox } from "../infra/docker/defaultDriveSandbox";
@@ -106,8 +103,7 @@ export function buildTools(
   } = {},
 ) {
   const containers = deps.containers ?? defaultContainerManager;
-  const driveSandbox = deps.driveSandbox ?? defaultDriveSandbox;
-  const drives = getDrivesForWorkspace(workspaceId);
+  const drives = driveToolset(workspaceId, workspaceDir, deps.driveSandbox ?? defaultDriveSandbox);
   const store = deps.store ?? defaultWorkspaceStore;
   const versioning = deps.versioning ?? getVersioning();
   const model = buildModel(config, {
@@ -120,8 +116,6 @@ export function buildTools(
   const broadcast = (msg: string) => broadcastToWorkspace(workspaceId, msg);
   const openOutputSink = (runId: string) => containers.openOutputSink(workspaceId, runId);
   const egressPolicy = () => store.getWorkspace(workspaceId);
-  const upload = new DriveUploadTool(workspaceId, workspaceDir);
-  const uploadBound = drives.some(isDriveWritable);
 
   const tools = [
     new ExecCommandTool(streamExec, backgroundExec, broadcast, config, workspaceDir, openOutputSink, egressPolicy),
@@ -156,18 +150,12 @@ export function buildTools(
     ...(isCaller(workspaceId)
       ? [new AgentCallTool(workspaceId, store, containers, config), new ListAgentsTool(workspaceId, store)]
       : []),
-    // Drive tools only with a connected drive, and drive_upload only with a writable one. Each tool
-    // still checks access per call, since a drive can be switched mid-conversation.
-    ...(drives.length > 0
-      ? [new DriveTerminalTool(workspaceId, driveSandbox), new DriveDownloadTool(workspaceId, workspaceDir)]
-      : []),
-    ...(uploadBound ? [upload] : []),
+    ...drives.bound,
   ];
 
-  const toolMap: Record<string, (typeof tools)[number]> = Object.fromEntries(tools.map((t) => [t.name, t]));
-  // Not shown to the model, but a drive_upload repeated from earlier in the conversation, before the
-  // drive turned read-only, is answered with why it is refused rather than "unknown tool".
-  if (drives.length > 0 && !uploadBound) toolMap[upload.name] = upload;
+  const toolMap: Record<string, (typeof tools)[number]> = Object.fromEntries(
+    [...tools, ...drives.callableOnly].map((t) => [t.name, t]),
+  );
 
   const modelWithTools = model.bindTools(tools);
 

@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 import { createLogger } from "../logger";
 import type { IDockerClient } from "./dockerClient";
 import { driveContentSubpath } from "../paths";
+import { watchDiskRoom } from "../storage/diskSpace";
 import {
   DRIVE_TERMINAL_CPUS,
   DRIVE_TERMINAL_DISK_POLL_MS,
@@ -204,7 +205,25 @@ const isGone = (stderr: string) => /no such container|is not running/i.test(stde
 /** The `docker` client signs its own errors; a command's exit 125 carries no such prefix. */
 const isDockerRefusal = (stderr: string) => /^docker:/.test(stderr);
 
-type StopReason = "timed_out" | "aborted" | "disk_full";
+export type StopReason = "timed_out" | "aborted" | "disk_full";
+
+export interface CageExit {
+  code: number | null;
+  stoppedBy: StopReason | null;
+  elapsedMs: number;
+  stderr: string;
+  spawnError?: string;
+}
+
+// The command can exit 124, 125 or 137 itself: 124/137 mean `timeout` only once it could have fired,
+// and 125 means Docker refused the cage only when Docker says so.
+export function classifyCageExit({ code, stoppedBy, elapsedMs, stderr, spawnError }: CageExit): DriveCageOutcome {
+  if (stoppedBy) return stoppedBy;
+  if (spawnError || (code === 125 && isDockerRefusal(stderr))) return "not_started";
+  const couldTimeOut = elapsedMs >= DRIVE_TERMINAL_TIMEOUT_S * 1000;
+  if ((code === 124 || code === 137) && couldTimeOut) return "timed_out";
+  return "exited";
+}
 
 export class DriveSandbox implements IDriveSandbox {
   constructor(
@@ -274,8 +293,9 @@ export class DriveSandbox implements IDriveSandbox {
       proc.stdout?.on("error", () => {});
       proc.stderr?.on("error", () => {});
 
+      // Each stop trigger leaves its cleanup here; finish runs them all once the client has exited.
+      const cleanups: Array<() => void> = [];
       let stoppedBy: StopReason | null = null;
-      let force: ReturnType<typeof setTimeout> | undefined;
       // Killing the client alone would leave the container running. A cage not created yet when this
       // lands is still bounded: its own `timeout` ends it and --rm removes it.
       const stop = (reason: StopReason) => {
@@ -289,37 +309,43 @@ export class DriveSandbox implements IDriveSandbox {
             );
           }
         });
-        force = setTimeout(() => proc.kill("SIGKILL"), CLIENT_EXIT_GRACE_MS);
+        const force = setTimeout(() => proc.kill("SIGKILL"), CLIENT_EXIT_GRACE_MS);
         force.unref?.();
+        cleanups.push(() => clearTimeout(force));
       };
-      const onAbort = () => stop("aborted");
+
       const deadline = setTimeout(() => stop("timed_out"), DRIVE_TERMINAL_KILL_AFTER_MS);
       deadline.unref?.();
+      cleanups.push(() => clearTimeout(deadline));
+      const onAbort = () => stop("aborted");
       if (signal?.aborted) onAbort();
-      else signal?.addEventListener("abort", onAbort, { once: true });
+      else {
+        signal?.addEventListener("abort", onAbort, { once: true });
+        cleanups.push(() => signal?.removeEventListener("abort", onAbort));
+      }
       // Mid-run counterpart of the check in run(): a writable drive can fill the disk while the command runs.
-      let checking = false;
-      const diskWatch = readOnly
-        ? undefined
-        : setInterval(() => {
-            if (checking) return;
-            checking = true;
-            void this.diskRoom(driveId).then((ok) => {
-              checking = false;
-              if (!ok && !settled) stop("disk_full");
-            });
-          }, DRIVE_TERMINAL_DISK_POLL_MS);
-      diskWatch?.unref?.();
+      if (!readOnly) {
+        cleanups.push(
+          watchDiskRoom(
+            () => this.diskRoom(driveId),
+            DRIVE_TERMINAL_DISK_POLL_MS,
+            () => stop("disk_full"),
+          ),
+        );
+      }
 
       let settled = false;
       const finish = (code: number | null, spawnError?: string) => {
         if (settled) return;
         settled = true;
-        clearTimeout(deadline);
-        clearTimeout(force);
-        clearInterval(diskWatch);
-        signal?.removeEventListener("abort", onAbort);
-        const outcome = this.outcomeOf(code, stoppedBy, Date.now() - startedAt, stderr.head.toString(), spawnError);
+        for (const cleanup of cleanups) cleanup();
+        const outcome = classifyCageExit({
+          code,
+          stoppedBy,
+          elapsedMs: Date.now() - startedAt,
+          stderr: stderr.head.toString(),
+          spawnError,
+        });
         if (outcome === "not_started") {
           log.warn(
             {
@@ -343,22 +369,6 @@ export class DriveSandbox implements IDriveSandbox {
       proc.on("close", (code) => finish(code));
       proc.on("error", (err) => finish(null, err.message));
     });
-  }
-
-  // The command can exit 124, 125 or 137 itself: 124/137 mean `timeout` only once it could have fired,
-  // and 125 means Docker refused the cage only when Docker says so.
-  private outcomeOf(
-    code: number | null,
-    stoppedBy: StopReason | null,
-    elapsedMs: number,
-    stderr: string,
-    spawnError?: string,
-  ): DriveCageOutcome {
-    if (stoppedBy) return stoppedBy;
-    if (spawnError || (code === 125 && isDockerRefusal(stderr))) return "not_started";
-    const couldTimeOut = elapsedMs >= DRIVE_TERMINAL_TIMEOUT_S * 1000;
-    if ((code === 124 || code === 137) && couldTimeOut) return "timed_out";
-    return "exited";
   }
 
   // Boot-time: a cage outlives the app only if the app died mid-call. Scoped to this deployment's

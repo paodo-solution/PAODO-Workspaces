@@ -16,7 +16,7 @@ vi.mock("child_process", async (importOriginal) => ({
   spawn,
 }));
 
-import { CageSlots, DriveSandbox, driveCageArgs } from "./driveSandbox";
+import { CageSlots, DriveSandbox, classifyCageExit, driveCageArgs } from "./driveSandbox";
 import type { IDockerClient } from "./dockerClient";
 
 type FakeProc = EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; kill: ReturnType<typeof vi.fn> };
@@ -257,26 +257,6 @@ describe("DriveSandbox.run", () => {
     expect((await running).outcome).toBe("exited");
   });
 
-  it("reads exit 124 as the in-cage timeout once it could have fired", async () => {
-    vi.useFakeTimers();
-    const { docker } = fakeDocker();
-    const running = sandbox(docker).run("d1", "sleep 999", { readOnly: true });
-    await started();
-    vi.advanceTimersByTime(DRIVE_TERMINAL_TIMEOUT_S * 1000);
-    proc.emit("close", 124);
-    expect((await running).outcome).toBe("timed_out");
-  });
-
-  it("keeps a command's own early exit 124 as its result", async () => {
-    const { docker } = fakeDocker();
-    const running = sandbox(docker).run("d1", "exit 124", { readOnly: true });
-    await started();
-    proc.emit("close", 124);
-    const result = await running;
-    expect(result.outcome).toBe("exited");
-    expect(result.code).toBe(124);
-  });
-
   it("answers busy when no cage frees up in time, without starting one", async () => {
     vi.useFakeTimers();
     const { docker } = fakeDocker();
@@ -305,6 +285,32 @@ describe("DriveSandbox.run", () => {
     await started();
     next.emit("close", 0);
     expect((await second).outcome).toBe("exited");
+  });
+});
+
+// The command can exit 124, 125 or 137 itself, so a code alone never says the sandbox stepped in.
+describe("classifyCageExit", () => {
+  const ranFor = (elapsedMs: number, code: number, stderr = "") =>
+    classifyCageExit({ code, stoppedBy: null, elapsedMs, stderr });
+  const FULL_RUN = DRIVE_TERMINAL_TIMEOUT_S * 1000;
+
+  it("reads 125 as Docker refusing the cage only when Docker signs the error", () => {
+    expect(ranFor(300, 125, "docker: Error response from daemon: no such image")).toBe("not_started");
+    expect(ranFor(300, 125, "my script failed")).toBe("exited");
+  });
+
+  it("reads 124 and 137 as the in-cage timeout only once it could have fired", () => {
+    expect(ranFor(FULL_RUN, 124)).toBe("timed_out");
+    expect(ranFor(FULL_RUN, 137)).toBe("timed_out");
+    expect(ranFor(300, 124)).toBe("exited");
+    expect(ranFor(300, 137)).toBe("exited");
+  });
+
+  it("puts the app's own stop and a failed spawn first", () => {
+    expect(classifyCageExit({ code: 0, stoppedBy: "disk_full", elapsedMs: 300, stderr: "" })).toBe("disk_full");
+    expect(classifyCageExit({ code: null, stoppedBy: null, elapsedMs: 0, stderr: "", spawnError: "ENOENT" })).toBe(
+      "not_started",
+    );
   });
 });
 
