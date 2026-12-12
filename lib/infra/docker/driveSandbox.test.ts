@@ -70,12 +70,16 @@ const SPEC = {
 describe("driveCageArgs", () => {
   it("mounts the drive read-only by the kernel when the drive is not writable", () => {
     const args = driveCageArgs({ ...SPEC, readOnly: true });
-    expect(args).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,readonly");
+    expect(args).toContain(
+      "type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,volume-nocopy,readonly",
+    );
   });
 
   it("mounts it writable only when asked", () => {
     const args = driveCageArgs({ ...SPEC, readOnly: false });
-    expect(args).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1");
+    expect(args).toContain(
+      "type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,volume-nocopy",
+    );
     expect(args.join(" ")).not.toContain(",readonly");
   });
 
@@ -125,11 +129,17 @@ describe("driveCageArgs", () => {
 
   it("mounts the workspace's whole tree at /workspace, read-only by the kernel when asked", () => {
     const ro = driveCageArgs({ ...SPEC, readOnly: false, workspace: { id: "ws1", readOnly: true } });
-    expect(ro).toContain("type=volume,source=paodo_ws_workspaces,target=/workspace,volume-subpath=ws1,readonly");
-    expect(ro).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1");
+    expect(ro).toContain(
+      "type=volume,source=paodo_ws_workspaces,target=/workspace,volume-subpath=ws1,volume-nocopy,readonly",
+    );
+    expect(ro).toContain(
+      "type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,volume-nocopy",
+    );
     const rw = driveCageArgs({ ...SPEC, readOnly: true, workspace: { id: "ws1", readOnly: false } });
-    expect(rw).toContain("type=volume,source=paodo_ws_workspaces,target=/workspace,volume-subpath=ws1");
-    expect(rw).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,readonly");
+    expect(rw).toContain("type=volume,source=paodo_ws_workspaces,target=/workspace,volume-subpath=ws1,volume-nocopy");
+    expect(rw).toContain(
+      "type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,volume-nocopy,readonly",
+    );
   });
 
   // Docker resolves a symlinked subpath anywhere in the volume: ws1/downloads -> ../.versioning/ws1 mounts the history.

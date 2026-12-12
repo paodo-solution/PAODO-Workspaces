@@ -62,8 +62,10 @@ export function mountableId(id: string): string {
   return id;
 }
 
+// volume-nocopy: an empty drive mounted on the cage's root-owned working directory would be chowned to root,
+// locking agents out of it for good.
 function volumeMount(volume: string, target: string, subpath: string, readOnly: boolean): string {
-  const mount = `type=volume,source=${volume},target=${target},volume-subpath=${subpath}`;
+  const mount = `type=volume,source=${volume},target=${target},volume-subpath=${subpath},volume-nocopy`;
   return readOnly ? `${mount},readonly` : mount;
 }
 

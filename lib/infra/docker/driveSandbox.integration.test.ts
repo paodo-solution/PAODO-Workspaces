@@ -1,5 +1,5 @@
 // drive_terminal's cage against real Docker: no link can be made on a drive, so neither the push leak nor the
-// pull injection through a planted link works, and ordinary commands still do. Runs on a throwaway volume.
+// pull injection works, ordinary commands still do, and an empty drive stays writable. On a throwaway volume.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync } from "child_process";
 import { DockerClient } from "./dockerClient";
@@ -115,6 +115,13 @@ describe.skipIf(!dockerAvailable())("drive_terminal cage, real Docker", () => {
       0,
     );
     expect(onVolume("cat /v/ws1/inbox/a.md /v/ws1/first.json | tr -d ' \\n'")).toBe('hello{"ok":true}');
+  });
+
+  it("keeps an empty drive writable for agents after a cage was opened on it", async () => {
+    onVolume("mkdir -p /v/.drives/empty && chown 1000:1000 /v/.drives/empty");
+    const first = await sandbox.run("empty", "touch first.md", explore);
+    expect(first.stderr.toString()).toBe("");
+    expect(onVolume("stat -c %u /v/.drives/empty")).toBe("1000");
   });
 
   it("leaves a read-only drive untouched", async () => {
