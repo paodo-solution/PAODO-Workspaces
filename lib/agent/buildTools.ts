@@ -23,14 +23,14 @@ import { AgentCallTool } from "./tools/agentCall";
 import { ListAgentsTool } from "./tools/listAgents";
 import { WorkspaceHistoryTool } from "./tools/workspaceHistory";
 import { WorkspaceRestoreTool } from "./tools/workspaceRestore";
-import { DriveLsTool } from "./tools/driveLs";
-import { DriveReadTool } from "./tools/driveRead";
-import { DriveDeleteTool } from "./tools/driveDelete";
+import { DriveTerminalTool } from "./tools/driveTerminal";
 import { DriveDownloadTool } from "./tools/driveDownload";
 import { DriveUploadTool } from "./tools/driveUpload";
-import { getDrivesForWorkspace } from "@/lib/drives/store";
+import { getDrivesForWorkspace, isDriveWritable } from "@/lib/drives/store";
 import { isCaller } from "@/lib/agent/graph";
 import { defaultContainerManager } from "../infra/docker/defaultContainerManager";
+import { defaultDriveSandbox } from "../infra/docker/defaultDriveSandbox";
+import type { IDriveSandbox } from "../infra/docker/driveSandbox";
 import { defaultWorkspaceStore } from "@/lib/infra/workspace/registry";
 import { getVersioning } from "../infra/services";
 import { recordAptPackages } from "../infra/aptRecipe";
@@ -102,9 +102,12 @@ export function buildTools(
     observe?: ModelCallObserver;
     /** Stable conversation scope used by providers with explicit prefix-cache keys. */
     cacheScopeId?: string;
+    driveSandbox?: IDriveSandbox;
   } = {},
 ) {
   const containers = deps.containers ?? defaultContainerManager;
+  const driveSandbox = deps.driveSandbox ?? defaultDriveSandbox;
+  const drives = getDrivesForWorkspace(workspaceId);
   const store = deps.store ?? defaultWorkspaceStore;
   const versioning = deps.versioning ?? getVersioning();
   const model = buildModel(config, {
@@ -151,15 +154,13 @@ export function buildTools(
     ...(isCaller(workspaceId)
       ? [new AgentCallTool(workspaceId, store, containers, config), new ListAgentsTool(workspaceId, store)]
       : []),
-    // Drive tools are injected only when this workspace has at least one connected drive,
-    // keeping the prompt lean for the common no-drive case.
-    ...(getDrivesForWorkspace(workspaceId).length > 0
+    // Drive tools only with a connected drive, and drive_upload only with a writable one. Each tool
+    // still checks access per call, since a drive can be switched mid-conversation.
+    ...(drives.length > 0
       ? [
-          new DriveLsTool(workspaceId),
-          new DriveReadTool(workspaceId),
-          new DriveDeleteTool(workspaceId),
+          new DriveTerminalTool(workspaceId, driveSandbox),
           new DriveDownloadTool(workspaceId, workspaceDir),
-          new DriveUploadTool(workspaceId, workspaceDir),
+          ...(drives.some(isDriveWritable) ? [new DriveUploadTool(workspaceId, workspaceDir)] : []),
         ]
       : []),
   ];

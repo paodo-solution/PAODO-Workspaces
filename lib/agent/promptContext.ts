@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { MAX_AGENTS_MD_BYTES } from "../infra/limits";
 import { createLogger } from "../infra/logger";
-import { getDrivesForWorkspace, formatDriveLine } from "@/lib/drives/store";
+import { getDrivesForWorkspace, formatDriveLine, isDriveWritable } from "@/lib/drives/store";
 import { listSecretMeta } from "../infra/security/workspaceSecretStore";
 import { getContainers, getStore } from "../infra/services";
 import { blockedHosts, enforcedDomains } from "../workspace/domain";
@@ -85,12 +85,17 @@ function buildDrivesInfo(workspaceId: string): string | undefined {
   const drives = getDrivesForWorkspace(workspaceId);
   if (!drives.length) return undefined;
   const list = drives.map(formatDriveLine).join("\n");
+  const anyWritable = drives.some(isDriveWritable);
+  const writing = anyWritable
+    ? `Read-only drives refuse any change. On a writable drive, drive_upload copies your results in, and drive_terminal can change files in place (mv, rm, sed -i): immediate and final, with no history.
+After uploading a file to a drive, delete your local copy so no stale copy is left behind.`
+    : "These drives are read-only for you: you cannot change their files.";
   return `# Connected drives
-Your workspace is your local machine. Drives are shared spaces — pull files to work on them, push results back, using your drive tools:
+Your workspace is your local machine. Drives are shared spaces that other agents use too:
 ${list}
+Explore and search a drive with drive_terminal, which runs a shell command with the drive as its current directory; start with \`tree -L 2\` to see its layout. When you need to work on a file, copy it into your workspace with drive_download.
+${writing}
 When handing work to another agent, pass the drive id and the file path — not the file contents.
-After uploading a file to a drive, delete your local copy so no stale copy is left behind.
-privilege drive_read to ground yourself in the file content; if it's truncated/incomplete, go for drive_download and search locally.
 downloads/ is disposable — clean it up before ending your turn.
 Need to keep a file? Move it out of downloads/ into the workspace. Anything left inside downloads/ when you finish must be deleted.`;
 }

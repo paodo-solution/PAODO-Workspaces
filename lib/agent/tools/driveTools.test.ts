@@ -1,5 +1,5 @@
 // Binary fidelity: drive_upload and drive_download read and write raw bytes host-side, so binary
-// files (SQLite, images) survive a round-trip; drive_read is text-only and refuses binary instead.
+// files (SQLite, images) survive a round-trip. Also link safety and drive_upload's read-only refusal.
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import fs from "fs";
 import os from "os";
@@ -17,11 +17,8 @@ async function freshModules() {
   vi.resetModules();
   const store = await import("@/lib/drives/store");
   const { DriveDownloadTool } = await import("./driveDownload");
-  const { DriveReadTool } = await import("./driveRead");
   const { DriveUploadTool } = await import("./driveUpload");
-  const { DriveLsTool } = await import("./driveLs");
-  const { DriveDeleteTool } = await import("./driveDelete");
-  return { store, DriveDownloadTool, DriveReadTool, DriveUploadTool, DriveLsTool, DriveDeleteTool };
+  return { store, DriveDownloadTool, DriveUploadTool };
 }
 
 // A workspace dir the download tool can write into. It must exist, since the containment check
@@ -39,9 +36,9 @@ beforeEach(async () => {
   mods = await freshModules();
 });
 
-// Create a connected drive and write a file into its content dir, returning the drive.
+// Create a connected, writable drive and write a file into its content dir, returning the drive.
 function seedDrive(name: string, file: string, bytes: Buffer) {
-  const drive = mods.store.createDrive(name);
+  const drive = mods.store.createDrive(name, undefined, true);
   mods.store.connectDrive(drive.id, "ws1");
   const abs = path.join(mods.store.driveContentDir(drive.id), file);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -115,7 +112,7 @@ describe("drive_download symlink safety", () => {
   });
 });
 
-// Nothing in the app creates a link in a drive, but a restored or hand-edited drive could hold one.
+// An agent can plant one through drive_terminal on a writable drive, and a restored drive could hold one.
 describe("a symlink inside a drive", () => {
   function seedLinkedDrive() {
     const drive = seedDrive("data", "real.txt", Buffer.from("real"));
@@ -127,21 +124,6 @@ describe("a symlink inside a drive", () => {
     fs.symlinkSync(outsideDir, path.join(driveDir, "linkdir"));
     return { driveDir, outsideDir, secret: path.join(outsideDir, "secret.txt") };
   }
-
-  it("is not read by drive_read, directly or through a linked folder", async () => {
-    seedLinkedDrive();
-    const tool = new mods.DriveReadTool("ws1");
-    expect(await tool.invoke({ drive_name: "data", path: "link.txt" })).toBe(
-      "Error: symbolic link not followed: link.txt",
-    );
-    expect(await tool.invoke({ drive_name: "data", path: "linkdir/secret.txt" })).not.toContain("SECRET");
-  });
-
-  it("is not listed through by drive_ls", async () => {
-    seedLinkedDrive();
-    const result = await new mods.DriveLsTool("ws1").invoke({ drive_name: "data", path: "linkdir" });
-    expect(result).toBe("Error: symbolic link not followed: linkdir");
-  });
 
   it("is not copied into the workspace by drive_download", async () => {
     seedLinkedDrive();
@@ -171,33 +153,36 @@ describe("a symlink inside a drive", () => {
     expect(refused).toBe("Error: destination runs through a symbolic link: linkdir/new.txt");
     expect(fs.readdirSync(outsideDir)).toEqual(["secret.txt"]);
   });
-
-  it("is unlinked by drive_delete, leaving what it points at", async () => {
-    const { driveDir, secret } = seedLinkedDrive();
-    const tool = new mods.DriveDeleteTool("ws1");
-
-    expect(await tool.invoke({ drive_name: "data", path: "linkdir" })).toContain("Deleted");
-    expect(await tool.invoke({ drive_name: "data", path: "link.txt" })).toContain("Deleted");
-    expect(fs.readdirSync(driveDir)).toEqual(["real.txt"]);
-    expect(fs.readFileSync(secret, "utf8")).toBe("SECRET");
-  });
 });
 
-describe("drive_read binary detection", () => {
-  it("refuses a binary file and points to drive_download", async () => {
-    seedDrive("dbdrive", "data.db", Buffer.from([0x00, 0x01, 0x02, 0x00]));
-    const tool = new mods.DriveReadTool("ws1");
-    const result = await tool.invoke({ drive_name: "dbdrive", path: "data.db" });
-    expect(result).toMatch(/looks like a binary file/);
-    expect(result).toContain("drive_download");
+describe("drive_upload on a read-only drive", () => {
+  it("refuses before copying anything, file or folder", async () => {
+    const drive = mods.store.createDrive("reference");
+    mods.store.connectDrive(drive.id, "ws1");
+    const workspaceDir = seedWorkspace();
+    fs.writeFileSync(path.join(workspaceDir, "notes.txt"), "hello");
+    fs.mkdirSync(path.join(workspaceDir, "out"));
+    fs.writeFileSync(path.join(workspaceDir, "out", "a.txt"), "a");
+    const tool = new mods.DriveUploadTool("ws1", workspaceDir);
+
+    const refusal = 'Error: drive "reference" is read-only for agents; nothing was uploaded.';
+    expect(await tool.invoke({ source_path: "notes.txt", drive_name: "reference" })).toBe(refusal);
+    expect(await tool.invoke({ source_path: "out", drive_name: "reference" })).toBe(refusal);
+    expect(fs.readdirSync(mods.store.driveContentDir(drive.id))).toEqual([]);
   });
 
-  it("returns text content unchanged", async () => {
-    const text = "hello\nworld\n";
-    seedDrive("notes", "readme.txt", Buffer.from(text, "utf-8"));
-    const tool = new mods.DriveReadTool("ws1");
-    const result = await tool.invoke({ drive_name: "notes", path: "readme.txt" });
-    expect(result).toBe(text);
+  // The tool set is built at run start; the access is read again on every call.
+  it("follows a switch made after the tool was built", async () => {
+    const drive = mods.store.createDrive("reference", undefined, true);
+    mods.store.connectDrive(drive.id, "ws1");
+    const workspaceDir = seedWorkspace();
+    fs.writeFileSync(path.join(workspaceDir, "notes.txt"), "hello");
+    const tool = new mods.DriveUploadTool("ws1", workspaceDir);
+
+    mods.store.updateDrive(drive.id, { writable: false });
+    expect(await tool.invoke({ source_path: "notes.txt", drive_name: "reference" })).toContain("read-only");
+    mods.store.updateDrive(drive.id, { writable: true });
+    expect(await tool.invoke({ source_path: "notes.txt", drive_name: "reference" })).toContain("Uploaded");
   });
 });
 

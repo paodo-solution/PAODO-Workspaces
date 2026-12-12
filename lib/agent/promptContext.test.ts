@@ -9,12 +9,12 @@ import path from "path";
 import type { Drive } from "@/lib/drives/store";
 import { MAX_AGENTS_MD_BYTES } from "@/lib/infra/limits";
 
-// Drive lookup is mocked so the test owns it; formatDriveLine mirrors production so assertions see the real
-// `- <name> (id: <id>)<desc>` shape.
+// Only the lookup is mocked, so the test owns which drives are connected; the line format and the access
+// check are the real ones (store.test.ts pins them).
 const getDrivesForWorkspace = vi.fn<(workspaceId: string) => Drive[]>();
-vi.mock("@/lib/drives/store", () => ({
+vi.mock("@/lib/drives/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/drives/store")>()),
   getDrivesForWorkspace: (id: string) => getDrivesForWorkspace(id),
-  formatDriveLine: (d: Drive) => `- ${d.name} (id: ${d.id})${d.description ? ` — ${d.description}` : ""}`,
 }));
 
 const listSecretMeta = vi.fn();
@@ -32,8 +32,8 @@ vi.mock("../infra/services", () => ({
 
 import { buildWorkspacePromptInputs } from "./promptContext";
 
-function drive(name: string, description?: string, id = `${name}-id`): Drive {
-  return { id, name, description, createdAt: "2026-01-01T00:00:00Z" };
+function drive(name: string, description?: string, id = `${name}-id`, writable?: boolean): Drive {
+  return { id, name, description, writable, createdAt: "2026-01-01T00:00:00Z" };
 }
 
 let dir: string;
@@ -109,16 +109,30 @@ describe("buildWorkspacePromptInputs", () => {
     expect(drivesInfo).toBeUndefined();
   });
 
-  it("builds a drives block listing each connected drive and the one-home rule", () => {
+  it("builds a drives block listing each connected drive with its access", () => {
     getDrivesForWorkspace.mockReturnValue([drive("shared", "team files"), drive("scratch")]);
     const { drivesInfo } = buildWorkspacePromptInputs("ws1", dir);
     expect(getDrivesForWorkspace).toHaveBeenCalledWith("ws1");
     expect(drivesInfo).toContain("# Connected drives");
-    expect(drivesInfo).toContain("- shared (id: shared-id) — team files");
-    expect(drivesInfo).toContain("- scratch (id: scratch-id)"); // no description → no em dash
-    expect(drivesInfo).not.toContain("scratch-id) —");
-    expect(drivesInfo).toContain("After uploading a file to a drive, delete your local copy");
+    expect(drivesInfo).toContain("- shared (id: shared-id, read-only) — team files");
+    expect(drivesInfo).toContain("- scratch (id: scratch-id, read-only)"); // no description → no em dash
+    expect(drivesInfo).not.toContain("scratch-id, read-only) —");
+    expect(drivesInfo).toContain("drive_terminal");
     expect(drivesInfo).toContain("downloads/ is disposable");
+  });
+
+  // drive_upload is not bound without a writable drive, so the block must not send the agent to it.
+  it("speaks of uploads only when a connected drive is writable", () => {
+    getDrivesForWorkspace.mockReturnValue([drive("shared")]);
+    const readOnly = buildWorkspacePromptInputs("ws1", dir).drivesInfo;
+    expect(readOnly).toContain("read-only for you");
+    expect(readOnly).not.toContain("drive_upload");
+
+    getDrivesForWorkspace.mockReturnValue([drive("shared"), drive("out", undefined, "out-id", true)]);
+    const mixed = buildWorkspacePromptInputs("ws1", dir).drivesInfo;
+    expect(mixed).toContain("- out (id: out-id, writable)");
+    expect(mixed).toContain("drive_upload");
+    expect(mixed).toContain("After uploading a file to a drive, delete your local copy");
   });
 
   it("gathers AGENTS.md and drives independently in one call", () => {

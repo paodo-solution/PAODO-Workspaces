@@ -16,6 +16,7 @@ import {
 } from "../driveAccess";
 import { toolError } from "../toolUtils";
 import { MAX_DRIVE_TRANSFER_BYTES } from "@/lib/infra/limits";
+import { isDriveWritable, resolveDriveDir } from "@/lib/drives/store";
 
 const schema = z.object({
   source_path: z.string().describe("Path of the workspace file or folder to upload (relative to workspace root)"),
@@ -28,6 +29,10 @@ const schema = z.object({
     ),
 });
 
+function readOnlyError(driveName: string): string {
+  return `Error: drive "${driveName}" is read-only for agents; nothing was uploaded.`;
+}
+
 // The app reads the workspace from outside the container, where a link could point at anything.
 function notFollowed(srcRel: string): string {
   return `Error: symbolic link not followed: ${srcRel}`;
@@ -35,7 +40,7 @@ function notFollowed(srcRel: string): string {
 
 export class DriveUploadTool extends StructuredTool<typeof schema> {
   name = "drive_upload";
-  description = `Copy a file or a whole folder from your workspace into a shared drive so other agents can use it.
+  description = `Copy a file or a whole folder from your workspace into a writable shared drive so other agents can use it.
 A folder is uploaded recursively, preserving its structure. If a file already exists at the destination it is overwritten (newest wins) and the result says so.
 Symbolic links are never followed: a link is skipped and reported, so upload the real file it points to instead.`;
   schema = schema;
@@ -48,6 +53,9 @@ Symbolic links are never followed: a link is skipped and reported, so upload the
   }
 
   protected async _call({ source_path, drive_name, dest_path }: z.infer<typeof schema>): Promise<string> {
+    // Checked here for a clear refusal and again per file, since the drive's access can change mid-call.
+    const drive = resolveDriveDir(this.workspaceId, drive_name)?.drive;
+    if (drive && !isDriveWritable(drive)) return readOnlyError(drive.name);
     const srcRel = normalizeRelpath(source_path);
     if (srcRel === null) return "Error: source path is outside the workspace";
     let stat;
@@ -98,6 +106,7 @@ Symbolic links are never followed: a link is skipped and reported, so upload the
   ): Promise<{ bytes: number; relPath: string; existed: boolean } | { error: string }> {
     const resolved = resolveDrivePath(this.workspaceId, drive_name, destRel);
     if (typeof resolved === "string") return { error: resolved };
+    if (!isDriveWritable(resolved.drive)) return { error: readOnlyError(resolved.drive.name) };
     if (!resolved.relPath) return { error: "Error: a destination file path within the drive is required" };
 
     const labels = {

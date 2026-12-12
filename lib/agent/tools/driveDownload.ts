@@ -26,7 +26,7 @@ const schema = z.object({
 export class DriveDownloadTool extends StructuredTool<typeof schema> {
   name = "drive_download";
   description = `Copy a file or a whole folder from a shared drive into your workspace at downloads/<drive-name>/<path>.
-A folder is downloaded recursively, preserving its structure. Use this when you need an editable local copy. For a quick read of one file without a copy, use drive_read.`;
+A folder is downloaded recursively, preserving its structure. Use this when you need a local copy to work on; to look through a drive without copying, use drive_terminal.`;
   schema = schema;
 
   constructor(
@@ -86,7 +86,7 @@ A folder is downloaded recursively, preserving its structure. Use this when you 
     const content = await readFileBounded(driveDir, relPath, MAX_DRIVE_TRANSFER_BYTES, {
       missing: `Error: file not found in drive "${driveName}"`,
       isDirectory: `Error: "${relPath}" is a directory, not a file`,
-      advice: `Split it on the drive first (e.g. split -b 40m), or work with it where it is rather than copying it in.`,
+      advice: `Work with it where it is through drive_terminal instead (rg, head, jq, python3 read it in place).`,
     });
     if (typeof content === "string") return { error: content };
 

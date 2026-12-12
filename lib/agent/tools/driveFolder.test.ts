@@ -28,7 +28,8 @@ beforeEach(async () => {
 });
 
 function seedDrive(name: string): string {
-  const drive = mods.store.createDrive(name);
+  // Writable, so drive_upload accepts it; read-only refusal is pinned in driveTools.test.ts.
+  const drive = mods.store.createDrive(name, undefined, true);
   mods.store.connectDrive(drive.id, "ws1");
   return mods.store.driveContentDir(drive.id);
 }

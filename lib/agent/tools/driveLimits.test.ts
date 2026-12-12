@@ -1,10 +1,10 @@
-// Drives are never mounted, so these reads land in the app's heap with no ceiling above them. Each test pins
-// that the read is bounded, and the refusal says so rather than passing a partial file as whole.
+// drive_download and drive_upload copy host-side, so their reads land in the app's heap with no ceiling above
+// them. Each test pins that the read is bounded, and the refusal says so rather than passing a partial file as whole.
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { MAX_FILE_READ_BYTES, MAX_DRIVE_TRANSFER_BYTES, MAX_DRIVE_LISTING_ENTRIES } from "@/lib/infra/limits";
+import { MAX_DRIVE_TRANSFER_BYTES } from "@/lib/infra/limits";
 
 const requireFreeSpace = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/infra/storage/diskSpace", () => ({ requireFreeSpace }));
@@ -20,11 +20,9 @@ async function freshModules() {
   process.env.WORKSPACES_ROOT = ROOT;
   vi.resetModules();
   const store = await import("@/lib/drives/store");
-  const { DriveReadTool } = await import("./driveRead");
   const { DriveDownloadTool } = await import("./driveDownload");
   const { DriveUploadTool } = await import("./driveUpload");
-  const { DriveLsTool } = await import("./driveLs");
-  return { store, DriveReadTool, DriveDownloadTool, DriveUploadTool, DriveLsTool };
+  return { store, DriveDownloadTool, DriveUploadTool };
 }
 
 type Mods = Awaited<ReturnType<typeof freshModules>>;
@@ -36,9 +34,9 @@ beforeEach(async () => {
   mods = await freshModules();
 });
 
-/** Connect a drive to ws1 and return its content dir. */
+/** Connect a writable drive to ws1, so drive_upload accepts it, and return its content dir. */
 function seedDrive(name: string): string {
-  const drive = mods.store.createDrive(name);
+  const drive = mods.store.createDrive(name, undefined, true);
   mods.store.connectDrive(drive.id, "ws1");
   return mods.store.driveContentDir(drive.id);
 }
@@ -50,31 +48,6 @@ function sparseFile(absPath: string, size: number): void {
   fs.closeSync(fs.openSync(absPath, "w"));
   fs.truncateSync(absPath, size);
 }
-
-describe("drive_read ceiling", () => {
-  it("refuses a file over the ceiling, naming the size and a way through", async () => {
-    const dir = seedDrive("notes");
-    sparseFile(path.join(dir, "huge.txt"), MAX_FILE_READ_BYTES + 1);
-
-    const result = await new mods.DriveReadTool("ws1").invoke({ drive_name: "notes", path: "huge.txt" });
-
-    expect(result).toMatch(/^Error:/);
-    expect(result).toContain("390.6KB"); // the file's actual size, so the agent can judge the gap
-    expect(result).toContain("drive_download");
-    expect(result).toContain("offset/limit");
-  });
-
-  it("reads a file sitting exactly on the ceiling", async () => {
-    const dir = seedDrive("notes");
-    const text = "a".repeat(MAX_FILE_READ_BYTES);
-    fs.writeFileSync(path.join(dir, "exact.txt"), text);
-
-    const result = await new mods.DriveReadTool("ws1").invoke({ drive_name: "notes", path: "exact.txt" });
-
-    // The whole file, not one byte short of it — the +1 in the read must not leak into the result.
-    expect(result).toBe(text);
-  });
-});
 
 describe("drive transfer ceiling", () => {
   it("drive_download refuses an oversized file without writing it", async () => {
@@ -164,51 +137,25 @@ describe("drive read bounding, beyond plain size", () => {
   it("never opens a device a drive link points at", async () => {
     const dir = seedDrive("notes");
     fs.symlinkSync("/dev/zero", path.join(dir, "endless"));
+    const workspaceDir = path.join(ROOT, "ws1");
+    fs.mkdirSync(workspaceDir, { recursive: true });
 
-    const result = await new mods.DriveReadTool("ws1").invoke({ drive_name: "notes", path: "endless" });
+    const result = await new mods.DriveDownloadTool("ws1", workspaceDir).invoke({
+      drive_name: "notes",
+      path: "endless",
+    });
 
     expect(result).toBe("Error: symbolic link not followed: endless");
   });
 
   it("still reports a missing file as missing", async () => {
     seedDrive("notes");
-    const result = await new mods.DriveReadTool("ws1").invoke({ drive_name: "notes", path: "nope.txt" });
-    expect(result).toBe('Error: file not found in drive "notes"');
-  });
-
-  it("still reports a directory as a directory", async () => {
-    const dir = seedDrive("notes");
-    fs.mkdirSync(path.join(dir, "sub"));
-    const result = await new mods.DriveReadTool("ws1").invoke({ drive_name: "notes", path: "sub" });
-    expect(result).toContain("is a directory");
-  });
-});
-
-describe("drive_ls ceiling", () => {
-  it("caps a large directory and says the set is partial and unordered", async () => {
-    const dir = seedDrive("bulk");
-    for (let i = 0; i < MAX_DRIVE_LISTING_ENTRIES + 5; i++) {
-      fs.writeFileSync(path.join(dir, `f${i}.txt`), "");
-    }
-
-    const result = await new mods.DriveLsTool("ws1").invoke({ drive_name: "bulk" });
-    const lines = result.split("\n");
-
-    expect(lines).toHaveLength(MAX_DRIVE_LISTING_ENTRIES + 1); // entries + the notice
-    expect(lines[lines.length - 1]).toContain("listing truncated");
-    // "no particular order" matters: the sort runs after the cut, so an agent must not read this as
-    // "everything up to fN" and conclude the rest does not exist.
-    expect(lines[lines.length - 1]).toContain("no particular order");
-  });
-
-  it("leaves a directory under the ceiling sorted and unannotated", async () => {
-    const dir = seedDrive("bulk");
-    fs.writeFileSync(path.join(dir, "b.txt"), "");
-    fs.writeFileSync(path.join(dir, "a.txt"), "");
-    fs.mkdirSync(path.join(dir, "sub"));
-
-    const result = await new mods.DriveLsTool("ws1").invoke({ drive_name: "bulk" });
-
-    expect(result).toBe("sub/\na.txt\nb.txt");
+    const workspaceDir = path.join(ROOT, "ws1");
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    const result = await new mods.DriveDownloadTool("ws1", workspaceDir).invoke({
+      drive_name: "notes",
+      path: "nope.txt",
+    });
+    expect(result).toBe('Error: path not found in drive "notes"');
   });
 });

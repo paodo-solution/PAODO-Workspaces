@@ -56,10 +56,10 @@ export const APT_REPLAY_TIMEOUT_MS = 5 * 60_000;
 // container carries on with its own proxy settings. One tiny package; only a stall reaches this.
 export const PROXY_RELAY_INSTALL_TIMEOUT_MS = 2 * 60_000;
 
-// ---- File reads — lib/agent/tools/fileRead.ts, lib/agent/tools/driveRead.ts ----
+// ---- File reads — lib/agent/tools/fileRead.ts ----
 
-// Max bytes one `file_read` or `drive_read` pulls in, sized for LLM context; page past it with
-// offset/limit. Enforced before reading (`head -c` in the container, a host-side stat), never after.
+// Max bytes one `file_read` pulls in, sized for LLM context; page past it with offset/limit. Enforced
+// before reading (`head -c` in the container), never after.
 export const MAX_FILE_READ_BYTES = 400_000;
 
 // ---- Workspace instructions — lib/agent/promptContext.ts ----
@@ -67,13 +67,13 @@ export const MAX_FILE_READ_BYTES = 400_000;
 // AGENTS.md goes into every system prompt; one this size or larger (~25k tokens) is skipped, never truncated.
 export const MAX_AGENTS_MD_BYTES = 100_000;
 
-// ---- Drive transfers — lib/agent/tools/driveDownload.ts, driveUpload.ts, driveLs.ts ----
+// ---- Drive transfers — lib/agent/tools/driveDownload.ts, driveUpload.ts, lib/api/fileTreeRoutes.ts ----
 
 // Ceiling on one file moved to or from a drive. Peak heap is ~3.7× the file (raw + base64 + stdin copy),
 // so 100MB costs ~370MB. Folders move file by file, so the peak doesn't grow.
 export const MAX_DRIVE_TRANSFER_BYTES = 100 * 1024 * 1024;
 
-/** Entries `drive_ls` reads and renders per directory; bounds both the scan and the listing text. */
+/** Entries a file-tree listing reads and renders per directory; bounds both the scan and the listing text. */
 export const MAX_DRIVE_LISTING_ENTRIES = 1_000;
 
 // ---- Drive terminal — lib/infra/docker/driveSandbox.ts ----

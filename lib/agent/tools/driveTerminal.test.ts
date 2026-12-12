@@ -1,0 +1,126 @@
+// What the agent reads back from drive_terminal, and that each call takes the drive's access from the
+// registry as it is now. The cage itself is faked; driveSandbox.test.ts pins its flags.
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import type { DriveCageResult, IDriveSandbox } from "@/lib/infra/docker/driveSandbox";
+import { MAX_INLINE_BYTES } from "@/lib/infra/limits";
+
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "driveterminal-test-"));
+afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+
+async function freshModules() {
+  fs.rmSync(ROOT, { recursive: true, force: true });
+  fs.mkdirSync(ROOT, { recursive: true });
+  process.env.WORKSPACES_ROOT = ROOT;
+  vi.resetModules();
+  const store = await import("@/lib/drives/store");
+  const tool = await import("./driveTerminal");
+  return { store, ...tool };
+}
+
+let mods: Awaited<ReturnType<typeof freshModules>>;
+beforeEach(async () => {
+  mods = await freshModules();
+});
+
+function result(overrides: Partial<DriveCageResult> = {}): DriveCageResult {
+  const stdout = overrides.stdout ?? Buffer.alloc(0);
+  const stderr = overrides.stderr ?? Buffer.alloc(0);
+  return {
+    outcome: "exited",
+    code: 0,
+    stdout,
+    stdoutBytes: stdout.length,
+    stderr,
+    stderrBytes: stderr.length,
+    ...overrides,
+  };
+}
+
+const format = (r: DriveCageResult, readOnly = true) => mods.formatDriveTerminalResult(r, "docs", readOnly);
+
+describe("formatDriveTerminalResult", () => {
+  it("returns plain output as is", () => {
+    expect(format(result({ stdout: Buffer.from("a.md\nb.md\n") }))).toBe("a.md\nb.md");
+  });
+
+  it("says when there was no output at all", () => {
+    expect(format(result())).toBe("(no output)");
+  });
+
+  it("names a cut and how to narrow the command", () => {
+    const text = format(result({ stdout: Buffer.alloc(MAX_INLINE_BYTES, "a"), stdoutBytes: 2 * 1024 * 1024 }));
+    expect(text).toContain("[output truncated: showing the first 29.3KB of 2.0MB.");
+    expect(text).toContain("rg -l");
+  });
+
+  // A grep that hit a binary file still returns its matches.
+  it("drops null bytes instead of refusing the output", () => {
+    const text = format(result({ stdout: Buffer.from([0x61, 0x00, 0x62, 0x00]) }));
+    expect(text).toContain("ab");
+    expect(text).toContain("[2 null bytes removed: binary content.");
+  });
+
+  it("explains a refused write on a read-only drive", () => {
+    const text = format(result({ code: 1, stderr: Buffer.from("rm: cannot remove 'a.md': Read-only file system\n") }));
+    expect(text).toContain("[stderr]: rm: cannot remove 'a.md': Read-only file system");
+    expect(text).toContain('[read-only] Drive "docs" is read-only for agents');
+    expect(text).toContain("[exit code 1]");
+  });
+
+  it("keeps partial output and says why a command was stopped", () => {
+    const timedOut = format(result({ outcome: "timed_out", code: 124, stdout: Buffer.from("partial") }));
+    expect(timedOut).toContain("partial");
+    expect(timedOut).toContain("[killed] Command stopped after 60s.");
+    expect(format(result({ code: 137 }))).toContain("Most likely out of memory (the sandbox has 256m)");
+  });
+
+  it("turns cage failures into errors the agent can act on", () => {
+    expect(format(result({ outcome: "busy", code: null }))).toMatch(/^Error: every drive sandbox stayed busy for 30s/);
+    expect(
+      format(result({ outcome: "not_started", code: 125, stderr: Buffer.from("no such file or directory") })),
+    ).toBe('Error: drive "docs" was not found (it may just have been deleted).');
+    expect(format(result({ outcome: "aborted", code: null }))).toBe("[killed] Stopped by user.");
+  });
+});
+
+describe("DriveTerminalTool", () => {
+  function fakeSandbox() {
+    const run = vi.fn<IDriveSandbox["run"]>(async () => result({ stdout: Buffer.from("ok\n") }));
+    return { sandbox: { run } as IDriveSandbox, run };
+  }
+
+  it("refuses a drive this workspace is not connected to, without starting a cage", async () => {
+    const { sandbox, run } = fakeSandbox();
+    mods.store.createDrive("docs");
+    const text = await new mods.DriveTerminalTool("ws1", sandbox).invoke({ drive_name: "docs", command: "ls" });
+    expect(text).toBe('Error: no drive named "docs" is connected to this workspace');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("runs on the drive's id, read-only or not as the registry says at call time", async () => {
+    const { sandbox, run } = fakeSandbox();
+    const drive = mods.store.createDrive("Docs");
+    mods.store.connectDrive(drive.id, "ws1");
+    const tool = new mods.DriveTerminalTool("ws1", sandbox);
+
+    expect(await tool.invoke({ drive_name: "docs", command: "ls" })).toBe("ok");
+    expect(run).toHaveBeenLastCalledWith(drive.id, "ls", expect.objectContaining({ readOnly: true }));
+
+    mods.store.updateDrive(drive.id, { writable: true });
+    await tool.invoke({ drive_name: drive.id, command: "touch x" });
+    expect(run).toHaveBeenLastCalledWith(drive.id, "touch x", expect.objectContaining({ readOnly: false }));
+  });
+
+  it("refuses an empty command", async () => {
+    const { sandbox, run } = fakeSandbox();
+    const drive = mods.store.createDrive("docs");
+    mods.store.connectDrive(drive.id, "ws1");
+    expect(await new mods.DriveTerminalTool("ws1", sandbox).invoke({ drive_name: "docs", command: "  " })).toBe(
+      "Error: command is empty",
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+});
