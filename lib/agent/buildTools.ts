@@ -120,6 +120,8 @@ export function buildTools(
   const broadcast = (msg: string) => broadcastToWorkspace(workspaceId, msg);
   const openOutputSink = (runId: string) => containers.openOutputSink(workspaceId, runId);
   const egressPolicy = () => store.getWorkspace(workspaceId);
+  const upload = new DriveUploadTool(workspaceId, workspaceDir);
+  const uploadBound = drives.some(isDriveWritable);
 
   const tools = [
     new ExecCommandTool(streamExec, backgroundExec, broadcast, config, workspaceDir, openOutputSink, egressPolicy),
@@ -157,15 +159,15 @@ export function buildTools(
     // Drive tools only with a connected drive, and drive_upload only with a writable one. Each tool
     // still checks access per call, since a drive can be switched mid-conversation.
     ...(drives.length > 0
-      ? [
-          new DriveTerminalTool(workspaceId, driveSandbox),
-          new DriveDownloadTool(workspaceId, workspaceDir),
-          ...(drives.some(isDriveWritable) ? [new DriveUploadTool(workspaceId, workspaceDir)] : []),
-        ]
+      ? [new DriveTerminalTool(workspaceId, driveSandbox), new DriveDownloadTool(workspaceId, workspaceDir)]
       : []),
+    ...(uploadBound ? [upload] : []),
   ];
 
   const toolMap: Record<string, (typeof tools)[number]> = Object.fromEntries(tools.map((t) => [t.name, t]));
+  // Not shown to the model, but a drive_upload repeated from earlier in the conversation, before the
+  // drive turned read-only, is answered with why it is refused rather than "unknown tool".
+  if (drives.length > 0 && !uploadBound) toolMap[upload.name] = upload;
 
   const modelWithTools = model.bindTools(tools);
 
