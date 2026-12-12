@@ -67,11 +67,7 @@ export const MAX_FILE_READ_BYTES = 400_000;
 // AGENTS.md goes into every system prompt; one this size or larger (~25k tokens) is skipped, never truncated.
 export const MAX_AGENTS_MD_BYTES = 100_000;
 
-// ---- Drive transfers — lib/api/fileTreeRoutes.ts ----
-
-// Ceiling on one file moved to or from a drive. Peak heap is ~3.7× the file (raw + base64 + stdin copy),
-// so 100MB costs ~370MB. Folders move file by file, so the peak doesn't grow.
-export const MAX_DRIVE_TRANSFER_BYTES = 100 * 1024 * 1024;
+// ---- Drive file tree — lib/api/fileTreeRoutes.ts ----
 
 /** Entries a file-tree listing reads and renders per directory; bounds both the scan and the listing text. */
 export const MAX_DRIVE_LISTING_ENTRIES = 1_000;
@@ -96,8 +92,6 @@ export const DRIVE_TERMINAL_TERM_GRACE_S = 5;
 export const DRIVE_TERMINAL_KILL_AFTER_MS = (DRIVE_TERMINAL_TIMEOUT_S + DRIVE_TERMINAL_TERM_GRACE_S + 10) * 1000;
 /** How long a call waits for a free cage before failing; what an agent turn tolerates, not a host figure. */
 export const DRIVE_TERMINAL_SLOT_WAIT_MS = 30_000;
-/** Largest file a command can write, cut by the kernel (RLIMIT_FSIZE); the same ceiling as the file routes. */
-export const DRIVE_TERMINAL_FILE_MAX_BYTES = MAX_DRIVE_TRANSFER_BYTES;
 /** How often a cage on a writable drive checks the disk still keeps RESERVED_FREE_BYTES free. */
 export const DRIVE_TERMINAL_DISK_POLL_MS = 1_000;
 

@@ -15,7 +15,6 @@ import type {
 } from "@/lib/infra/docker/driveSandbox";
 import { RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import {
-  DRIVE_TERMINAL_FILE_MAX_BYTES,
   DRIVE_TERMINAL_MEMORY,
   DRIVE_TERMINAL_SLOT_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
@@ -137,11 +136,6 @@ function outputLines(result: DriveCageResult, driveName: string, readOnly: boole
     lines.push(`[stderr]: ${stderrRaw.trim()}${cut}`);
     lines.push(...modeHints(stderrRaw, driveName, readOnly, mode));
     if (LINK_REFUSED.test(stderrRaw)) lines.push(LINK_NOTE);
-    if (/file size limit exceeded/i.test(stderrRaw)) {
-      lines.push(
-        `[limit] A file written by drive_terminal is cut at ${formatOutputBytes(DRIVE_TERMINAL_FILE_MAX_BYTES)}.`,
-      );
-    }
   }
   return lines;
 }
@@ -178,7 +172,7 @@ function endNote(outcome: RanOutcome, code: number | null): string | undefined {
     case "disk_full":
       return (
         `[disk full] Under ${formatOutputBytes(RESERVED_FREE_BYTES)} free on the server: commands on writable drives ` +
-        "are stopped. Ask the user to free up space."
+        "are stopped, and a file being written when it stopped may be incomplete. Ask the user to free up space."
       );
     case "timed_out":
       return `[killed] Command stopped after ${DRIVE_TERMINAL_TIMEOUT_S}s. ${NARROW_IT}`;
@@ -206,7 +200,7 @@ mode decides what else the sandbox sees:
 - push: your workspace at /workspace, read-only, and the drive writable (writable drives only). Copy your results in: cp -r /workspace/out results.
 Links cannot be created (ln, cp -s, a link inside a copied folder): copy real files, with cp -rL if needed.
 push ends with the drive's files it overwrote or deleted; cp -r --update=none keeps existing ones. cp overwrites silently in explore. Changes to a drive are immediate and final, and other agents share it.
-Every call starts fresh: no network, no installs, and nothing outside /drive and /workspace outlives the call (cd, /tmp, variables). A file it writes is capped at ${DRIVE_TERMINAL_FILE_MAX_BYTES / 1024 / 1024}MB.
+Every call starts fresh: no network, no installs, and nothing outside /drive and /workspace outlives the call (cd, /tmp, variables).
 Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a tighter path. Commands stop after ${DRIVE_TERMINAL_TIMEOUT_S}s.`;
   schema = schema;
 

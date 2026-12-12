@@ -45,7 +45,7 @@ gateway separate. Remaining threats:
 - Memory/CPU caps per workspace container (`CONTAINER_MEMORY`, `CONTAINER_CPUS`)
 - Process/thread cap per workspace container (`CONTAINER_PIDS_LIMIT`, default 512) — a fork bomb exhausts only its own container, never the host's PIDs
 - `pids_limit` on the app and credential-proxy containers as well
-- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 100MB per written file (kernel `fsize` limit), 60s per command, then killed by name; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
+- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 60s per command, then killed by name; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
 - Containers auto-stop after a 2 min idle window once no run is active and no background task is live
 
 **Execution capacity**
@@ -104,8 +104,8 @@ Neither miss was visible from any one file.
 - Drive commands (`drive_terminal`): 30KB of stdout and 2KB of stderr held, the rest counted and
   reported, so `cat` on a large file costs the app nothing. The command runs in its own container, not
   in the app, and Docker's log driver is off so its output never lands in the daemon's log either
-- Drive transfers (`pull`, `push`): copied inside the cage, so nothing passes through the app; the
-  kernel caps each written file at 100MB
+- Drive transfers (`pull`, `push`): copied inside the cage, so nothing passes through the app. No
+  per-file cap: the disk reserve bounds them, and a cage stopped by it says its last file may be incomplete
 - Every one of these reports when it cut something. A silently truncated result is the failure mode
   these ceilings introduce, and it is the one that makes an agent act on a false picture
 

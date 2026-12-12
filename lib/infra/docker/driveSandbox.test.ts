@@ -99,7 +99,6 @@ describe("driveCageArgs", () => {
       "--memory-swap=256m",
       "--cpus=0.5",
       "--pids-limit=128",
-      "--ulimit fsize=104857600",
       "--tmpfs /tmp:rw,nosuid,nodev,size=64m",
       "-e BASH_ENV=",
       "-e HOME=/tmp",

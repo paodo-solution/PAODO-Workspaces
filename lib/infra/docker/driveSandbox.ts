@@ -9,7 +9,6 @@ import { watchDiskRoom } from "../storage/diskSpace";
 import {
   DRIVE_TERMINAL_CPUS,
   DRIVE_TERMINAL_DISK_POLL_MS,
-  DRIVE_TERMINAL_FILE_MAX_BYTES,
   DRIVE_TERMINAL_KILL_AFTER_MS,
   DRIVE_TERMINAL_MEMORY,
   DRIVE_TERMINAL_PIDS,
@@ -120,8 +119,6 @@ export function driveCageArgs(spec: DriveCageSpec): string[] {
     `--memory-swap=${DRIVE_TERMINAL_MEMORY}`,
     `--cpus=${DRIVE_TERMINAL_CPUS}`,
     `--pids-limit=${DRIVE_TERMINAL_PIDS}`,
-    "--ulimit",
-    `fsize=${DRIVE_TERMINAL_FILE_MAX_BYTES}`,
     // An empty BASH_ENV skips the workspace profile, which would double the start time.
     "-e",
     "BASH_ENV=",
