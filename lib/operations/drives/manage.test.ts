@@ -42,13 +42,33 @@ describe("creating a drive", () => {
   it("passes the name and description to the store", () => {
     const create = vi.fn(() => drive);
     createDrive({ name: "Shared assets", description: "scratch" }, deps({ create }));
-    expect(create).toHaveBeenCalledWith("Shared assets", "scratch");
+    expect(create).toHaveBeenCalledWith("Shared assets", "scratch", undefined);
+  });
+
+  it("creates a writable drive only when asked, read-only otherwise", () => {
+    const create = vi.fn(() => drive);
+    createDrive({ name: "Shared assets", writable: true }, deps({ create }));
+    expect(create).toHaveBeenCalledWith("Shared assets", undefined, true);
+    expect(() => createDrive({ name: "ok", writable: "yes" }, deps())).toThrowError(
+      expect.objectContaining({ code: "INVALID_REQUEST", message: "writable must be a boolean" }),
+    );
+  });
+
+  // Every connected agent's system prompt carries the description, so it is refused, not cut.
+  it("refuses a description over 500 characters", () => {
+    const create = vi.fn(() => drive);
+    expect(() => createDrive({ name: "ok", description: "x".repeat(501) }, deps({ create }))).toThrowError(
+      expect.objectContaining({ code: "INVALID_REQUEST", message: "description cannot exceed 500 characters" }),
+    );
+    expect(create).not.toHaveBeenCalled();
+    createDrive({ name: "ok", description: "x".repeat(500) }, deps({ create }));
+    expect(create).toHaveBeenCalled();
   });
 
   it("treats an absent description as unset", () => {
     const create = vi.fn(() => drive);
     createDrive({ name: "Shared assets" }, deps({ create }));
-    expect(create).toHaveBeenCalledWith("Shared assets", undefined);
+    expect(create).toHaveBeenCalledWith("Shared assets", undefined, undefined);
   });
 
   it("refuses a missing name and a non-string description", () => {
@@ -98,6 +118,23 @@ describe("updating a drive", () => {
     expect(receipt.applied).toEqual({ description: "" });
   });
 
+  it("switches a drive's access and reports what is stored", () => {
+    const update = vi.fn(() => ({ ...drive, writable: true }));
+    const receipt = updateDrive("drive-1", { writable: true }, deps({ update }));
+    expect(update).toHaveBeenCalledWith("drive-1", { writable: true });
+    expect(receipt.applied).toEqual({ writable: true });
+    expect(updateDrive("drive-1", { writable: false }, deps()).applied).toEqual({ writable: false });
+  });
+
+  it("refuses a non-boolean writable and an over-long description", () => {
+    expect(() => updateDrive("drive-1", { writable: "true" }, deps())).toThrowError(
+      expect.objectContaining({ code: "INVALID_REQUEST", message: "writable must be a boolean" }),
+    );
+    expect(() => updateDrive("drive-1", { description: "x".repeat(501) }, deps())).toThrowError(
+      expect.objectContaining({ message: "description cannot exceed 500 characters" }),
+    );
+  });
+
   it("refuses a non-string description", () => {
     expect(() => updateDrive("drive-1", { description: 7 }, deps())).toThrowError(
       expect.objectContaining({ code: "INVALID_REQUEST", message: "description must be a string" }),
@@ -117,7 +154,7 @@ describe("updating a drive", () => {
     ).toThrowError(
       expect.objectContaining({
         code: "INVALID_REQUEST",
-        message: "unknown field(s): descriptoin — accepted: name, description",
+        message: "unknown field(s): descriptoin — accepted: name, description, writable",
       }),
     );
     expect(update).not.toHaveBeenCalled();

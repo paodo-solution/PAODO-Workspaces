@@ -1,12 +1,13 @@
-// Shared drives and their workspace connections. Content lives in data/.drives/<id>/, never mounted into a
-// container. Separate from the agent-call graph; read fresh from disk so every module instance agrees.
+// Shared drives and their workspace connections. Content lives in data/.drives/<id>/, mounted only into
+// drive_terminal cages. Separate from the agent-call graph; read fresh from disk so every module instance agrees.
 import path from "path";
 import fs from "fs";
-import { rm } from "fs/promises";
 import { drivesRegistryFile, driveConnectionsFile, drivesContentDir } from "../infra/paths";
 import { atomicSaveJson } from "../infra/jsonPersist";
+import { removeTree } from "../infra/archive/core";
 import { createLogger } from "../infra/logger";
 import { DriveNameError, normalizeForUniqueness, validateDriveName } from "./name";
+import { MAX_DRIVE_DESCRIPTION_LENGTH } from "./limits";
 import { mintConnectionId } from "../connections/ids";
 
 const log = createLogger("driveStore");
@@ -15,6 +16,8 @@ export interface Drive {
   id: string;
   name: string;
   description?: string;
+  /** Agents may change its content. Absent means read-only, which is what every drive was before. */
+  writable?: boolean;
   createdAt: string;
 }
 
@@ -51,10 +54,20 @@ export function driveContentDir(driveId: string): string {
   return path.join(DRIVES_DIR, driveId);
 }
 
-// `- <name> (id: <id>)<desc>`, with the id as a stable handle agents can pass on. Shared by the system
-// prompt and drive_ls so they never drift.
+/** What agents may do with a drive's content; only agents are held to it, never the UI, API or CLI. */
+export function isDriveWritable(drive: Drive): boolean {
+  return drive.writable === true;
+}
+
+// `- <name> (id: <id>, read-only)<desc>`, with the id as a stable handle agents can pass on. A description
+// saved before the cap existed is cut here, since every connected agent's system prompt carries it.
 export function formatDriveLine(drive: Drive): string {
-  return `- ${drive.name} (id: ${drive.id})${drive.description ? ` — ${drive.description}` : ""}`;
+  const access = isDriveWritable(drive) ? "writable" : "read-only";
+  const description =
+    drive.description && drive.description.length > MAX_DRIVE_DESCRIPTION_LENGTH
+      ? `${drive.description.slice(0, MAX_DRIVE_DESCRIPTION_LENGTH)}…`
+      : drive.description;
+  return `- ${drive.name} (id: ${drive.id}, ${access})${description ? ` — ${description}` : ""}`;
 }
 
 export function listDrives(): Drive[] {
@@ -101,12 +114,13 @@ function assertNameAvailable(name: string, drives: Drive[], exceptId?: string): 
   }
 }
 
-export function createDrive(name: string, description?: string): Drive {
+export function createDrive(name: string, description?: string, writable?: boolean): Drive {
   const drives = listDrives();
   const drive: Drive = {
     id: crypto.randomUUID(),
     name: validateDriveName(name),
     description: description?.trim() || undefined,
+    ...(writable ? { writable: true } : {}),
     createdAt: new Date().toISOString(),
   };
   // Before mkdir, so a refused name leaves no orphan content directory behind.
@@ -118,7 +132,10 @@ export function createDrive(name: string, description?: string): Drive {
   return drive;
 }
 
-export function updateDrive(driveId: string, patch: { name?: string; description?: string }): Drive | undefined {
+export function updateDrive(
+  driveId: string,
+  patch: { name?: string; description?: string; writable?: boolean },
+): Drive | undefined {
   const drives = listDrives();
   const drive = drives.find((d) => d.id === driveId);
   if (!drive) return undefined;
@@ -131,6 +148,11 @@ export function updateDrive(driveId: string, patch: { name?: string; description
   if (patch.description !== undefined) {
     drive.description = patch.description.trim() || undefined;
   }
+  // Stored only when true, so a read-only drive looks the same whether it was set so or never touched.
+  if (patch.writable !== undefined) {
+    if (patch.writable) drive.writable = true;
+    else delete drive.writable;
+  }
   atomicSaveJson(DRIVES_FILE, drives);
   return drive;
 }
@@ -140,10 +162,11 @@ export function updateDrive(driveId: string, patch: { name?: string; description
 export async function deleteDrive(driveId: string): Promise<boolean> {
   if (!listDrives().some((d) => d.id === driveId)) return false;
 
-  await rm(driveContentDir(driveId), { recursive: true, force: true });
+  // An agent can leave folders it locked (cp of a read-only tree, chmod): removeTree gives them back first.
+  await removeTree(driveContentDir(driveId));
 
-  // Re-read, not filtered from a snapshot above: `rm` is the one yield point, and a drive created
-  // while it ran is absent from any older copy.
+  // Re-read, not filtered from a snapshot above: removing the content is the one yield point, and a drive
+  // created while it ran is absent from any older copy.
   saveConnections(
     listConnections().filter((c) => c.driveId !== driveId),
     { operation: "delete_drive", driveId },

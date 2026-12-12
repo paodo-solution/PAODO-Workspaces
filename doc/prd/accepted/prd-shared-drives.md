@@ -2,72 +2,53 @@
 
 **Status:** Implemented  
 **Author:** alxcls  
-**Related:** [VISION.md](../VISION.md)
+**Related:** [VISION.md](../VISION.md), [ADR](../../adr/accepted/platform/adr-shared-drives.md)
 
 ---
 
 ## Problem
 
-Agents operate in isolated workspaces with no way to exchange files. When a pipeline involves multiple agents — one researching, another writing a report, another executing — there is no shared space to pass artifacts between them. Users have to manually copy outputs from one workspace to another.
+Agents work in isolated workspaces and cannot exchange files. In a pipeline (one researches, one writes, one executes), users copy outputs between workspaces by hand.
 
-## Goals
+## Goal
 
-Let users create shared drives, connect them to multiple workspaces, and let agents exchange files through them — the same way people use SharePoint alongside their local machine.
+Shared drives that users connect to several workspaces, so agents exchange files through them, like SharePoint next to a local machine.
 
 ## Non-goals
 
-- Agent-to-agent signaling (agent A notifying agent B that a file is ready)
+- Agent-to-agent signaling ("the file is ready")
 - Agent-created drives
-- Access control per drive connection (all connections are read-write)
+- Access per connection: access is per drive, read-only for agents unless writable
 
 ## User stories
 
-- As a user, I can create a named shared drive from the graph UI and give it a description.
-- As a user, I can connect a shared drive to one or more workspaces from the graph UI.
-- As a user, I can disconnect or delete a shared drive.
-- As an agent, I can list the drives connected to my workspace and browse their contents.
-- As an agent, I can read a file from a drive directly into my context (quick read, no local copy).
-- As an agent, I can download a drive file into my local workspace to work on it with my existing tools.
-- As an agent, I can upload a file from my local workspace to a drive to share it with other agents.
-- As an agent, I can delete a file or folder from a drive.
+- As a user, I create, connect, disconnect and delete drives from the graph UI.
+- As a user, I browse and edit a drive's files like a workspace's.
+- As an agent, I explore a drive and read its files in place.
+- As an agent, I pull drive files into my workspace to work on them.
+- As an agent, I push my results to a writable drive, and I am told what I overwrote.
 
 ## Requirements
 
-### Must have
+**UI**
 
-**Shared drive management (UI)**
+- A drive has a name and an optional description.
+- Drives are folder nodes in the graph; an edge connects one to a workspace. Clicking a drive opens the workspace file browser on it.
 
-- Create a drive with a name and optional description
-- Connect / disconnect a drive from a workspace
-- Delete a drive
-- Drives appear as nodes in the graph UI with a folder icon, edges represent connections to workspaces
+**Agent tool** — `drive_terminal`, injected only when a drive is connected; it runs a shell command on the drive in a throwaway sandbox:
 
-**Agent tools — injected only when ≥1 drive is connected**
+| Mode      | What it does                                                  |
+| --------- | ------------------------------------------------------------- |
+| `explore` | Look around and search the drive (edit in place if writable)  |
+| `pull`    | Copy files into the workspace, e.g. `downloads/<drive-name>/` |
+| `push`    | Copy files from the workspace onto the drive (writable only)  |
 
-| Tool             | What it does                                                                   |
-| ---------------- | ------------------------------------------------------------------------------ |
-| `drive_ls`       | No args: list connected drives. With drive + path: list directory contents     |
-| `drive_read`     | Read a file's text content into agent context                                  |
-| `drive_delete`   | Delete a file or folder                                                        |
-| `drive_download` | Copy a file from a drive into the workspace at `downloads/<drive-name>/<path>` |
-| `drive_upload`   | Copy a file from the workspace into a drive                                    |
+**Conflicts** — a drive is a live disk: newest write wins, overwrites and deletes are final and unconfirmed. A `push` ends with the files it overwrote or deleted, so a clobber is never silent.
 
-**Conflict behavior**
+**System prompt** — list connected drives with their description and recent activity, framed as: "Your workspace is your local machine. Drives are shared spaces — pull files to work on them, push results back."
 
-A drive is a plain live filesystem: one file per path, newest wins. Agents act freely — they overwrite and delete without confirmation, the same as working on a real disk. The one concession to it being shared: `drive_upload` over an existing path overwrites it and the tool result **signals** the overwrite (`overwrote existing file`), so a clobber is never silent. There is no version history in v1 — once overwritten or deleted, the old content is gone (future work, see [prd-workspace-git-versioning](prd-workspace-git-versioning.md)).
+## Nice to have
 
-**Drive file browser (UI)**
-
-- Drives appear as folder-style nodes in the graph; clicking a drive node opens a file browser that reuses the workspace file tree + viewer (view, edit, upload, download).
-- Drives are passive storage — never mounted into a container — so all drive file operations run host-side.
-
-**System prompt injection**
-
-- When a workspace has connected drives, inject their names, descriptions, and most recent file activity so the agent knows what to look for without exploring blindly.
-- Frame it as: "Your workspace is your local machine. Drives are shared spaces — pull files to work on them, push results back."
-
-### Nice to have
-
-- Drive activity log (which agent wrote what and when)
+- Drive activity log (who wrote what, when)
 - Agent-to-agent signaling when a file is ready
-- Version history for drive files (rollback after an overwrite/delete)
+- Version history for drive files, to roll back an overwrite or delete

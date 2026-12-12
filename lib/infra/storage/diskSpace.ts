@@ -39,3 +39,30 @@ export async function requireFreeSpace(dir: string, neededBytes: number): Promis
   const space = await checkFreeSpace(dir, neededBytes, RESERVED_FREE_BYTES);
   return space.ok ? null : "Error: not enough free disk space to write this file.";
 }
+
+// Calls `onLow` once, the first time `check` finds the disk short of headroom; never two checks at once,
+// and a check that fails is not a low disk. Returns the function that stops watching.
+export function watchDiskRoom(check: () => Promise<boolean>, intervalMs: number, onLow: () => void): () => void {
+  let checking = false;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+  const timer = setInterval(() => {
+    if (checking) return;
+    checking = true;
+    check()
+      .then((ok) => {
+        if (ok || stopped) return;
+        stop();
+        onLow();
+      })
+      .catch(() => {})
+      .finally(() => {
+        checking = false;
+      });
+  }, intervalMs);
+  timer.unref?.();
+  return stop;
+}

@@ -4,6 +4,8 @@ export const DEFAULT_WORKSPACE_MEMORY_LIMIT = "1g";
 export const DEFAULT_WORKSPACE_CPUS = "1.0";
 export const DEFAULT_WORKSPACE_PIDS_LIMIT = "512";
 export const APP_PIDS_LIMIT = 1024;
+/** 16 drive_terminal cages × 256MB each: 4GB at worst, so a smaller host lowers it. */
+export const DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT = 16;
 
 export interface CapacityProfile {
   appMemoryLimit: string;
@@ -12,9 +14,17 @@ export interface CapacityProfile {
   workspaceMemoryLimit: string;
   workspaceCpus: string;
   workspacePidsLimit: string;
+  /** drive_terminal cages running at once across the app; past it a call waits, then fails. */
+  driveTerminalMaxConcurrent: number;
 }
 
 const configured = (value: string | undefined, fallback: string): string => value?.trim() || fallback;
+
+/** A positive integer, or the fallback: a blank, zero or malformed value never disables the cages. */
+function configuredCount(value: string | undefined, fallback: number): number {
+  const parsed = Number(value?.trim());
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 type CapacityEnvironment = Record<string, string | undefined>;
 
@@ -28,6 +38,10 @@ export function readCapacityProfile(env: CapacityEnvironment = process.env): Cap
     workspaceMemoryLimit: configured(env.CONTAINER_MEMORY, DEFAULT_WORKSPACE_MEMORY_LIMIT),
     workspaceCpus: configured(env.CONTAINER_CPUS, DEFAULT_WORKSPACE_CPUS),
     workspacePidsLimit: configured(env.CONTAINER_PIDS_LIMIT, DEFAULT_WORKSPACE_PIDS_LIMIT),
+    driveTerminalMaxConcurrent: configuredCount(
+      env.DRIVE_TERMINAL_MAX_CONCURRENT,
+      DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
+    ),
   };
 }
 

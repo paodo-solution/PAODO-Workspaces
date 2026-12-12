@@ -161,11 +161,11 @@ export function useGraphDocument({ showError }: GraphDocumentOptions) {
   }, [pendingDriveDeletes, persist, showError]);
 
   const createDrive = useCallback(
-    async (rawName: string, rawDescription: string): Promise<boolean> => {
+    async (rawName: string, rawDescription: string, writable: boolean): Promise<boolean> => {
       const name = rawName.trim();
       if (!name) return false;
       try {
-        const drive = await api.createDrive(name, rawDescription.trim() || undefined);
+        const drive = await api.createDrive(name, rawDescription.trim() || undefined, writable);
         setNodes((current) => [...current, driveNode(drive, nextFreeCell(current))]);
         return true;
       } catch (error) {

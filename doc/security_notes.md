@@ -37,6 +37,7 @@ gateway separate. Remaining threats:
 - Docker socket proxy (Tecnativa) — app accesses Docker through a restricted proxy, not the raw socket; only `CONTAINERS`, `IMAGES`, `NETWORKS`, `BUILD`, `INFO` and `EXEC` are enabled, with `POST` for write methods
 - `cap_drop: ALL` + `no-new-privileges:true` on the app container
 - `no-new-privileges:true` on every workspace container — setuid/setgid binaries cannot escalate privileges
+- Shared drives are read-only for agents unless the drive is marked writable; the UI, API and CLI always write. `drive_terminal` runs each command in a throwaway container with that drive at `/drive` (`readonly` on the mount, so the kernel enforces it, not the app), `--network none`, a read-only root, uid 1000, no capabilities, `no-new-privileges` and a seccomp profile that refuses `link`, `linkat`, `symlink` and `symlinkat`. The caller's workspace is mounted at `/workspace` only in `pull` (writable, drive read-only) and `push` (read-only); nothing else of the host is
 
 **Container limits**
 
@@ -44,6 +45,7 @@ gateway separate. Remaining threats:
 - Memory/CPU caps per workspace container (`CONTAINER_MEMORY`, `CONTAINER_CPUS`)
 - Process/thread cap per workspace container (`CONTAINER_PIDS_LIMIT`, default 512) — a fork bomb exhausts only its own container, never the host's PIDs
 - `pids_limit` on the app and credential-proxy containers as well
+- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp` (a command that fills it is told so, not that the disk is full), 60s per command; a call stopped or overdue kills its `docker run` client at once, so a cage Docker has not started never starts, then removes the cage by name before its slot is freed; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
 - Containers auto-stop after a 2 min idle window once no run is active and no background task is live
 
 **Execution capacity**
@@ -66,8 +68,8 @@ a callback Node invokes directly, so no `.catch()` sees it. It reaches the proce
 exhaust the heap outright, which no `try/catch` can intercept at all. Both were reachable from
 ordinary agent tool calls, so each path now has a ceiling.
 
-The `drive_*` tools were a third case, and a distinct one: drives are read **host-side**, never
-mounted into a container, so they sit above every ceiling built around the container transport and
+`drive_download` and `drive_upload` (since replaced by `drive_terminal`'s `pull` and `push`, which copy inside the cage) were a third case, and a distinct one: they copy **host-side**,
+outside any container, so they sit above every ceiling built around the container transport and
 were bounded by nothing at all. An agent asking to read a large file on a shared drive was enough
 to take the instance down. They are bounded now too, and by refusal rather than truncation — both
 transfer tools copy bytes, and half a database written to a destination is corruption that reports
@@ -99,19 +101,18 @@ Neither miss was visible from any one file.
 - Live console sockets: 2MB buffered, 30s pinned (`wsHub.ts`) — `ws.send()` never blocks, so a tab
   that stopped reading queues its bytes in the app's heap, once per tab; past the ceiling messages
   are dropped (and reported to that tab) rather than queued
-- Drive reads (`drive_read`): the same 400KB, since it is the same act — bytes into the context.
-  Refused rather than truncated: the tool has no `offset`/`limit` to resume from, so the way through
-  is `drive_download` followed by a paged `file_read`
-- Drive transfers (`drive_download`, `drive_upload`): 100MB per file. Judged by peak, not file size —
-  a download holds the bytes, their base64 copy, and the runner's copy of that at once, ~3.7× (~370MB)
-- Drive listings (`drive_ls`): 1,000 entries, streamed with `opendir` so the ceiling bounds the
-  directory scan and not merely the text it prints
+- Drive commands (`drive_terminal`): 30KB of stdout and 2KB of stderr held, the rest counted and
+  reported, so `cat` on a large file costs the app nothing. The command runs in its own container, not
+  in the app, and Docker's log driver is off so its output never lands in the daemon's log either
+- Drive transfers (`pull`, `push`): copied inside the cage, so nothing passes through the app. No
+  per-file cap: the disk reserve bounds them, and a cage stopped by it says its last file may be incomplete
 - Every one of these reports when it cut something. A silently truncated result is the failure mode
   these ceilings introduce, and it is the one that makes an agent act on a false picture
 
 **Filesystem**
 
-- The agent can plant symlinks in its workspace, and the app shares its uid, so the app never follows one. Every host-side file operation on a workspace or drive (file panel, uploads, the upload sweeper, ZIP and tar transfers, moves, and every `drive_*` tool on both the workspace and the drive side) goes through `lib/files/rootedFs.ts`, which opens each directory on the path with `O_NOFOLLOW` and reaches the next one through that descriptor (`/proc/self/fd`), so swapping a component for a link mid-operation cannot redirect it. A link is refused or skipped wherever it points, inside the workspace included; deleting a link removes the link. A walk holds one descriptor per level, so nothing is opened more than 100 directories deep. This guarantee is Linux-only: on macOS dev a link is still refused, but a swap can race
+- The agent can plant symlinks in its workspace, and the app shares its uid, so the app never follows one. Every host-side file operation on a workspace or drive (file panel, uploads, the upload sweeper, ZIP and tar transfers, moves) goes through `lib/files/rootedFs.ts`, which opens each directory on the path with `O_NOFOLLOW` and reaches the next one through that descriptor (`/proc/self/fd`), so swapping a component for a link mid-operation cannot redirect it. A link is refused or skipped wherever it points, inside the workspace included; deleting a link removes the link. The overwrite check after a `push` only lists the drive, with `find -P` where find has `-printf` (the app's image) and a `rootedFs.ts` walk elsewhere: it never follows a link nor opens a file. A walk holds one descriptor per level, so nothing is opened more than 100 directories deep. This guarantee is Linux-only: on macOS dev a link is still refused, but a swap can race
+- No link can be created on a drive: the cage's seccomp profile refuses the syscalls, so a link left on a drive cannot lead another agent's cage, or the app, elsewhere. Cage mounts are volume subpaths named by app-made ids only, because Docker follows links inside a subpath
 - `AGENTS.md` and `.skills/*.json` are read as regular files only, checked on the opened descriptor
 - The file watcher does not follow symlinks
 - File tools reject paths outside `/workspace` lexically. `file_read`, `file_write`, `file_edit` and `list_directory` run inside the container, so they follow symlinks to container-internal paths (e.g. `/etc/passwd`) — they can reach nothing the agent cannot already reach as `dev`

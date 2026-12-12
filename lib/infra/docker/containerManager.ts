@@ -64,7 +64,7 @@ function dockerCleanupFailure(stage: string, result: { code: number; stderr: str
   return `${stage}: ${result.stderr || `exit ${result.code}`}`;
 }
 
-const CONTAINER_IMAGE = process.env.CONTAINER_IMAGE ?? "paodo-workspace";
+export const CONTAINER_IMAGE = process.env.CONTAINER_IMAGE ?? "paodo-workspace";
 /** Registry reference of a prebuilt workspace image, pulled before falling back to a local build. */
 const WORKSPACE_IMAGE_SOURCE = process.env.PAODO_WORKSPACE_IMAGE_SOURCE?.trim() || undefined;
 const CONTAINER_MEMORY = capacityProfile.workspaceMemoryLimit;
@@ -92,7 +92,7 @@ const EXEC_PIDFILE_PREFIX = "paodo-exec-";
 // accessor throws instead of guessing: only a test can see null.
 const WORKSPACES_VOLUME_NAME = runtimeMode.workspacesVolume;
 
-function workspacesVolume(): string {
+export function workspacesVolume(): string {
   assertWorkspacesVolumeConfigured(WORKSPACES_VOLUME_NAME);
   return WORKSPACES_VOLUME_NAME;
 }

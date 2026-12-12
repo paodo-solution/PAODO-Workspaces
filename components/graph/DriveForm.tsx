@@ -4,15 +4,18 @@
 // failure so the user can correct the input.
 import { useState } from "react";
 import { Spinner } from "@/components/shared/Spinner";
+import { Switch } from "@/components/shared/Switch";
+import { MAX_DRIVE_DESCRIPTION_LENGTH } from "@/lib/drives/limits";
 
 interface DriveFormProps {
-  onCreate(name: string, description: string): Promise<boolean>;
+  onCreate(name: string, description: string, writable: boolean): Promise<boolean>;
   onClose(): void;
 }
 
 export default function DriveForm({ onCreate, onClose }: DriveFormProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [writable, setWritable] = useState(false);
   const [creating, setCreating] = useState(false);
 
   // Locked while a create is in flight so it can't be sent twice or closed halfway.
@@ -20,7 +23,7 @@ export default function DriveForm({ onCreate, onClose }: DriveFormProps) {
     if (creating) return;
     setCreating(true);
     try {
-      if (await onCreate(name, description)) onClose();
+      if (await onCreate(name, description, writable)) onClose();
     } finally {
       setCreating(false);
     }
@@ -48,12 +51,21 @@ export default function DriveForm({ onCreate, onClose }: DriveFormProps) {
         className="input resize-none"
         rows={3}
         placeholder="Description (optional)"
+        maxLength={MAX_DRIVE_DESCRIPTION_LENGTH}
         value={description}
         readOnly={creating}
         onChange={(event) => setDescription(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") close();
         }}
+      />
+      <Switch
+        checked={writable}
+        onChange={setWritable}
+        label="Agents can edit"
+        title="Off: connected agents can read this drive but not change it."
+        disabled={creating}
+        className="self-start"
       />
       <div className="flex gap-2 items-center">
         <button

@@ -172,11 +172,11 @@ export async function withExtractedArchive<T>(archivePath: string, fn: (stageDir
   }
 }
 
-// Removes a tree that may hold read-only dirs (Go's module cache is 0555, git objects 0444): a dir
-// with no write bit blocks unlinking its children even for the owner, so make it writable first.
+// Removes a tree that may hold locked dirs (Go's module cache is 0555, an agent's chmod 000): even its owner
+// cannot list one without r and x, nor unlink from one without w, so they are given back first.
 export async function removeTree(target: string): Promise<void> {
   if (!(await exists(target))) return;
-  await run("chmod", ["-R", "u+w", target]);
+  await run("chmod", ["-R", "u+rwX", target]);
   await rm(target, { recursive: true, force: true });
 }
 

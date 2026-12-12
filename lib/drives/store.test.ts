@@ -62,14 +62,39 @@ describe("resolveDriveDir", () => {
 });
 
 describe("formatDriveLine", () => {
-  it("renders name, id, and description", () => {
+  it("renders name, id, access and description", () => {
     const drive = store.createDrive("articles", "shared feed");
-    expect(store.formatDriveLine(drive)).toBe(`- articles (id: ${drive.id}) — shared feed`);
+    expect(store.formatDriveLine(drive)).toBe(`- articles (id: ${drive.id}, read-only) — shared feed`);
   });
 
   it("omits the em dash when there is no description", () => {
-    const drive = store.createDrive("scratch");
-    expect(store.formatDriveLine(drive)).toBe(`- scratch (id: ${drive.id})`);
+    const drive = store.createDrive("scratch", undefined, true);
+    expect(store.formatDriveLine(drive)).toBe(`- scratch (id: ${drive.id}, writable)`);
+  });
+
+  // A description saved before the 500-character cap still reaches every connected agent's prompt.
+  it("cuts a description longer than the cap", () => {
+    const drive: Drive = { id: "d1", name: "old", description: "x".repeat(600), createdAt: "2026-01-01T00:00:00Z" };
+    expect(store.formatDriveLine(drive)).toBe(`- old (id: d1, read-only) — ${"x".repeat(500)}…`);
+  });
+});
+
+// Absent means read-only, so every drive created before the field existed is read-only for agents.
+describe("drive access", () => {
+  it("is read-only unless created or switched writable", () => {
+    const legacy: Drive = { id: "d1", name: "legacy", createdAt: "2026-01-01T00:00:00Z" };
+    expect(store.isDriveWritable(legacy)).toBe(false);
+    const drive = store.createDrive("articles");
+    expect(store.isDriveWritable(drive)).toBe(false);
+    expect(store.isDriveWritable(store.createDrive("out", undefined, true))).toBe(true);
+  });
+
+  it("is switched both ways, and stored only when writable", () => {
+    const drive = store.createDrive("articles");
+    expect(store.updateDrive(drive.id, { writable: true })?.writable).toBe(true);
+    expect(store.isDriveWritable(store.getDrive(drive.id)!)).toBe(true);
+    store.updateDrive(drive.id, { writable: false });
+    expect(store.getDrive(drive.id)).not.toHaveProperty("writable");
   });
 });
 
@@ -124,6 +149,24 @@ describe("drive deletion", () => {
 
     expect(fs.existsSync(store.driveContentDir(drive.id))).toBe(false);
     expect(store.listConnections()).toEqual([]);
+    expect(store.getDrive(drive.id)).toBeUndefined();
+  });
+
+  // What a cage can leave behind: a copied read-only tree (a Go module cache), and a folder set to 000.
+  it("removes content an agent locked against its owner", async () => {
+    const drive = store.createDrive("articles");
+    const dir = store.driveContentDir(drive.id);
+    fs.mkdirSync(path.join(dir, "readonly/sub"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "readonly/sub/f.txt"), "x");
+    fs.chmodSync(path.join(dir, "readonly/sub"), 0o555);
+    fs.chmodSync(path.join(dir, "readonly"), 0o555);
+    fs.mkdirSync(path.join(dir, "locked"));
+    fs.writeFileSync(path.join(dir, "locked/g.txt"), "y");
+    fs.chmodSync(path.join(dir, "locked"), 0o000);
+
+    await expect(store.deleteDrive(drive.id)).resolves.toBe(true);
+
+    expect(fs.existsSync(dir)).toBe(false);
     expect(store.getDrive(drive.id)).toBeUndefined();
   });
 

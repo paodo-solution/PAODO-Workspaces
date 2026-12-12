@@ -3,15 +3,18 @@
 import { AppError, requireNonEmptyString, requireString } from "@/lib/errors/appError";
 import * as store from "@/lib/drives/store";
 import type { Drive } from "@/lib/drives/store";
+import { MAX_DRIVE_DESCRIPTION_LENGTH } from "@/lib/drives/limits";
 
 export interface CreateDriveInput {
   name?: unknown;
   description?: unknown;
+  writable?: unknown;
 }
 
 export interface UpdateDriveInput {
   name?: unknown;
   description?: unknown;
+  writable?: unknown;
 }
 
 export interface DeleteDriveResult {
@@ -22,6 +25,7 @@ export interface DeleteDriveResult {
 export interface DriveUpdateValues {
   name?: string;
   description?: string;
+  writable?: boolean;
 }
 
 // Same shape as a workspace PATCH receipt. `applied` holds stored values, not the request, since names
@@ -36,8 +40,8 @@ export interface DriveUpdateReceipt {
 export interface DriveDeps {
   list(): Drive[];
   get(driveId: string): Drive | undefined;
-  create(name: string, description?: string): Drive;
-  update(driveId: string, patch: { name?: string; description?: string }): Drive | undefined;
+  create(name: string, description?: string, writable?: boolean): Drive;
+  update(driveId: string, patch: { name?: string; description?: string; writable?: boolean }): Drive | undefined;
   remove(driveId: string): Promise<boolean>;
 }
 
@@ -64,6 +68,25 @@ function optionalString(value: unknown, field: string): string | undefined {
   return value;
 }
 
+// Capped because it goes into the system prompt of every workspace connected to the drive.
+function checkDescription(value: string): string {
+  if (value.trim().length > MAX_DRIVE_DESCRIPTION_LENGTH) {
+    throw new AppError("INVALID_REQUEST", `description cannot exceed ${MAX_DRIVE_DESCRIPTION_LENGTH} characters`, {
+      field: "description",
+    });
+  }
+  return value;
+}
+
+/** An optional boolean field: absent means unchanged (or read-only on create). */
+function optionalBoolean(value: unknown, field: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") {
+    throw new AppError("INVALID_REQUEST", `${field} must be a boolean`, { field });
+  }
+  return value;
+}
+
 export function listDrives(deps: DriveDeps = defaultDeps()): Drive[] {
   return deps.list();
 }
@@ -79,10 +102,15 @@ export function getDrive(driveIdValue: unknown, deps: DriveDeps = defaultDeps())
 // DRIVE_NAME_INVALID or DRIVE_NAME_CONFLICT.
 export function createDrive(input: CreateDriveInput, deps: DriveDeps = defaultDeps()): Drive {
   const name = requireNonEmptyString(input.name, "name");
-  return deps.create(name, optionalString(input.description, "description"));
+  const description = optionalString(input.description, "description");
+  return deps.create(
+    name,
+    description === undefined ? undefined : checkDescription(description),
+    optionalBoolean(input.writable, "writable"),
+  );
 }
 
-export const UPDATABLE_FIELDS = ["name", "description"] as const;
+export const UPDATABLE_FIELDS = ["name", "description", "writable"] as const;
 
 // Omitted means unchanged; an empty description clears it. Unknown fields are refused with the
 // accepted list, so a typo can't half-apply and report `ok`.
@@ -107,7 +135,10 @@ export function updateDrive(
   }
   const patch = {
     ...(input.name === undefined ? {} : { name: requireNonEmptyString(input.name, "name") }),
-    ...(input.description === undefined ? {} : { description: requireString(input.description, "description") }),
+    ...(input.description === undefined
+      ? {}
+      : { description: checkDescription(requireString(input.description, "description")) }),
+    ...(input.writable === undefined ? {} : { writable: optionalBoolean(input.writable, "writable") }),
   };
   const drive = deps.update(driveId, patch);
   if (!drive) throw notFound(driveId);
@@ -119,6 +150,7 @@ export function updateDrive(
       // "" rather than the store's `undefined` for a cleared description: JSON drops an undefined
       // value, which would report an applied field as one that was never sent.
       ...(patch.description === undefined ? {} : { description: drive.description ?? "" }),
+      ...(patch.writable === undefined ? {} : { writable: drive.writable === true }),
     },
   };
 }

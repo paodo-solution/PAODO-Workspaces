@@ -6,7 +6,7 @@ import { portableNameProblem } from "../files/portableName";
 
 export const MAX_DRIVE_NAME_LENGTH = 100;
 
-/** Where drive_download lands a drive's files inside a workspace (lib/agent/tools/driveDownload.ts). */
+/** Where the agent is told to pull a drive's files inside a workspace (lib/agent/promptContext.ts). */
 const DOWNLOADS_ROOT = "downloads";
 
 export type DriveNameErrorCode = "DRIVE_NAME_INVALID" | "DRIVE_NAME_CONFLICT";
@@ -42,7 +42,7 @@ export function validateDriveName(raw: string): string {
   if (CONTROL_CHARS.test(name)) throw invalid("Drive name cannot contain control characters.");
   if (name.includes("/") || name.includes("\\")) throw invalid("Drive name cannot contain path separators.");
   // Blocks ".", "..", and dotfile-style names that would shadow a workspace's own dot-directories
-  // once drive_download materializes the drive at downloads/<drive-name>/.
+  // once the agent pulls the drive into downloads/<drive-name>/.
   if (name.startsWith(".")) throw invalid("Drive name cannot start with a dot.");
   // downloads/<drive-name>/ travels with the workspace's files, onto any system a pull lands on.
   const problem = portableNameProblem(name);
