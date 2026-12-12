@@ -189,8 +189,15 @@ remote address, so the block lands on you, not on the gateway.
 
 Before updating, read the new release's notes on the
 [Releases page](https://github.com/paodo-solution/PAODO-Workspaces/releases) and back up, since schema
-migrations cannot be undone. With [offsite backups](../doc/backup-restic.md) set up, run
-`bash scripts/backup-offsite.sh`.
+migrations cannot be undone:
+
+```bash
+docker compose exec app npm run backup -- /tmp/paodo-backup
+docker compose cp app:/tmp/paodo-backup "./backup-$(date +%F)"
+docker compose exec app rm -rf /tmp/paodo-backup
+```
+
+Then update:
 
 ```bash
 git fetch --tags
