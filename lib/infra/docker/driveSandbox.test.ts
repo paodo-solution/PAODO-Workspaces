@@ -105,6 +105,32 @@ describe("driveCageArgs", () => {
     const args = driveCageArgs({ ...SPEC, readOnly: true });
     expect(args.slice(-8)).toEqual(["paodo-workspace", "timeout", "-k", "5", "60", "bash", "-c", SPEC.command]);
   });
+
+  it("runs an argv as is, without a shell", () => {
+    const args = driveCageArgs({ ...SPEC, readOnly: true, command: ["python3", "-c", "print(1)", "a b"] });
+    expect(args.slice(-9)).toEqual(["paodo-workspace", "timeout", "-k", "5", "60", "python3", "-c", "print(1)", "a b"]);
+  });
+
+  it("mounts nothing of the workspace unless asked", () => {
+    expect(driveCageArgs({ ...SPEC, readOnly: true }).join(" ")).not.toContain("/workspace");
+  });
+
+  it("mounts the workspace's whole tree at /workspace, read-only by the kernel when asked", () => {
+    const ro = driveCageArgs({ ...SPEC, readOnly: false, workspace: { id: "ws1", readOnly: true } });
+    expect(ro).toContain("type=volume,source=paodo_ws_workspaces,target=/workspace,volume-subpath=ws1,readonly");
+    expect(ro).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1");
+    const rw = driveCageArgs({ ...SPEC, readOnly: true, workspace: { id: "ws1", readOnly: false } });
+    expect(rw).toContain("type=volume,source=paodo_ws_workspaces,target=/workspace,volume-subpath=ws1");
+    expect(rw).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,readonly");
+  });
+
+  // Docker resolves a symlinked subpath anywhere in the volume: ws1/downloads -> ../.versioning/ws1 mounts the history.
+  it.each(["ws1/downloads", "../ws2", ".versioning", "", "ws1/..", "a b"])("refuses to mount %j", (id) => {
+    expect(() => driveCageArgs({ ...SPEC, readOnly: true, workspace: { id, readOnly: true } })).toThrow(
+      /refusing to mount/,
+    );
+    expect(() => driveCageArgs({ ...SPEC, driveId: id, readOnly: true })).toThrow(/refusing to mount/);
+  });
 });
 
 describe("CageSlots", () => {
@@ -260,6 +286,27 @@ describe("DriveSandbox.run", () => {
     expect(cmd).toHaveBeenCalledWith("kill", expect.stringMatching(/^paodo-drive-/));
     proc.emit("close", 137);
     expect((await running).outcome).toBe("disk_full");
+  });
+
+  it("watches the disk when only the workspace is writable", async () => {
+    const { docker } = fakeDocker();
+    const result = await sandbox(
+      docker,
+      4,
+      vi.fn(async () => false),
+    ).run("d1", "cp /drive/a /workspace/", { readOnly: true, workspace: { id: "ws1", readOnly: false } });
+    expect(result.outcome).toBe("disk_full");
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("does not start a cage asked to mount a path inside a workspace", async () => {
+    const { docker } = fakeDocker();
+    const result = await sandbox(docker).run("d1", "ls", {
+      readOnly: true,
+      workspace: { id: "ws1/x", readOnly: true },
+    });
+    expect(result.outcome).toBe("not_started");
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("lets the command run when the disk check itself fails", async () => {

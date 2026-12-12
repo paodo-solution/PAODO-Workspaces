@@ -1,5 +1,5 @@
 // drive_terminal's cage: one throwaway container per command, the drive mounted at /drive (read-only unless
-// the drive is writable), no network, nothing of the workspace. The kernel enforces read-only, not the app.
+// the drive is writable), no network, and the workspace only when a call asks. The kernel enforces read-only.
 import { spawn } from "child_process";
 import { randomUUID } from "crypto";
 import { createLogger } from "../logger";
@@ -24,6 +24,7 @@ import {
 const log = createLogger("driveSandbox");
 
 export const DRIVE_MOUNT = "/drive";
+export const WORKSPACE_MOUNT = "/workspace";
 const MANAGED_LABEL = "com.paodo.managed=drive-terminal";
 const VOLUME_LABEL = "com.paodo.volume";
 const CAGE_PREFIX = "paodo-drive-";
@@ -33,18 +34,54 @@ const SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bi
 /** How long the `docker run` client gets to exit on its own once its cage was killed. */
 const CLIENT_EXIT_GRACE_MS = 2_000;
 
+/** The workspace's own tree, mounted beside the drive for a transfer. */
+export interface CageWorkspaceMount {
+  id: string;
+  readOnly: boolean;
+}
+
 export interface DriveCageSpec {
   name: string;
   image: string;
   volume: string;
   driveId: string;
   readOnly: boolean;
-  command: string;
+  /** A string runs under `bash -c`; an argv runs as is, so the app's own programs need no shell quoting. */
+  command: string | readonly string[];
+  workspace?: CageWorkspaceMount;
+}
+
+// volume-subpath follows symlinks anywhere inside the volume, so a mounted path must have no component the
+// agent can create or replace: only an app-made id, one segment, never a folder inside a workspace.
+const MOUNTABLE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+export function mountableId(id: string): string {
+  if (!MOUNTABLE_ID.test(id)) throw new Error(`refusing to mount ${JSON.stringify(id)}: not a single app-made id`);
+  return id;
+}
+
+function volumeMount(volume: string, target: string, subpath: string, readOnly: boolean): string {
+  const mount = `type=volume,source=${volume},target=${target},volume-subpath=${subpath}`;
+  return readOnly ? `${mount},readonly` : mount;
 }
 
 /** The whole `docker run` argv for one cage. Pure, so every flag the security story rests on is testable. */
 export function driveCageArgs(spec: DriveCageSpec): string[] {
-  const mount = `type=volume,source=${spec.volume},target=${DRIVE_MOUNT},volume-subpath=${driveContentSubpath(spec.driveId)}`;
+  const driveMount = volumeMount(
+    spec.volume,
+    DRIVE_MOUNT,
+    driveContentSubpath(mountableId(spec.driveId)),
+    spec.readOnly,
+  );
+  const workspaceMount = spec.workspace
+    ? [
+        "--mount",
+        volumeMount(spec.volume, WORKSPACE_MOUNT, mountableId(spec.workspace.id), spec.workspace.readOnly),
+        "--label",
+        `com.paodo.workspace-id=${spec.workspace.id}`,
+      ]
+    : [];
+  const command = typeof spec.command === "string" ? ["bash", "-c", spec.command] : [...spec.command];
   return [
     "run",
     "--rm",
@@ -86,7 +123,8 @@ export function driveCageArgs(spec: DriveCageSpec): string[] {
     "-e",
     `PATH=${SYSTEM_PATH}`,
     "--mount",
-    spec.readOnly ? `${mount},readonly` : mount,
+    driveMount,
+    ...workspaceMount,
     "-w",
     DRIVE_MOUNT,
     spec.image,
@@ -94,9 +132,7 @@ export function driveCageArgs(spec: DriveCageSpec): string[] {
     "-k",
     String(DRIVE_TERMINAL_TERM_GRACE_S),
     String(DRIVE_TERMINAL_TIMEOUT_S),
-    "bash",
-    "-c",
-    spec.command,
+    ...command,
   ];
 }
 
@@ -183,8 +219,15 @@ export interface DriveCageResult {
   stderrBytes: number;
 }
 
+export interface DriveCageRunOptions {
+  /** The drive's own access. */
+  readOnly: boolean;
+  workspace?: CageWorkspaceMount;
+  signal?: AbortSignal;
+}
+
 export interface IDriveSandbox {
-  run(driveId: string, command: string, opts: { readOnly: boolean; signal?: AbortSignal }): Promise<DriveCageResult>;
+  run(driveId: string, command: DriveCageSpec["command"], opts: DriveCageRunOptions): Promise<DriveCageResult>;
 }
 
 export interface DriveSandboxOptions {
@@ -192,7 +235,7 @@ export interface DriveSandboxOptions {
   /** Read per call: the volume accessor throws when unconfigured, which only a test can see. */
   volume: () => string;
   slots: CageSlots;
-  /** Whether the disk under a drive keeps its free headroom; a writable drive's cage is refused or killed without it. */
+  /** Whether the disk under a drive keeps its free headroom; a cage that can write is refused or killed without it. */
   hasDiskRoom: (driveId: string) => Promise<boolean>;
 }
 
@@ -234,12 +277,11 @@ export class DriveSandbox implements IDriveSandbox {
     private readonly opts: DriveSandboxOptions,
   ) {}
 
-  async run(
-    driveId: string,
-    command: string,
-    { readOnly, signal }: { readOnly: boolean; signal?: AbortSignal },
-  ): Promise<DriveCageResult> {
-    if (!readOnly && !(await this.diskRoom(driveId))) {
+  async run(driveId: string, command: DriveCageSpec["command"], opts: DriveCageRunOptions): Promise<DriveCageResult> {
+    const { signal } = opts;
+    // The workspace sits on the drives' volume, so the drive's disk check covers its writes too.
+    const writes = !opts.readOnly || opts.workspace?.readOnly === false;
+    if (writes && !(await this.diskRoom(driveId))) {
       log.warn({ event: "drive_terminal_disk_full", outcome: "command_not_started", driveId }, "low disk space");
       return emptyResult("disk_full");
     }
@@ -252,7 +294,7 @@ export class DriveSandbox implements IDriveSandbox {
       return emptyResult("busy");
     }
     try {
-      return await this.runCage(driveId, command, readOnly, signal);
+      return await this.runCage(driveId, command, opts, writes);
     } finally {
       this.opts.slots.release();
     }
@@ -269,16 +311,27 @@ export class DriveSandbox implements IDriveSandbox {
     }
   }
 
-  private runCage(driveId: string, command: string, readOnly: boolean, signal?: AbortSignal): Promise<DriveCageResult> {
+  private runCage(
+    driveId: string,
+    command: DriveCageSpec["command"],
+    { readOnly, workspace, signal }: DriveCageRunOptions,
+    writes: boolean,
+  ): Promise<DriveCageResult> {
     const name = `${CAGE_PREFIX}${randomUUID()}`;
-    const args = driveCageArgs({
-      name,
-      image: this.opts.image,
-      volume: this.opts.volume(),
-      driveId,
-      readOnly,
-      command,
-    });
+    let args: string[];
+    try {
+      args = driveCageArgs({
+        name,
+        image: this.opts.image,
+        volume: this.opts.volume(),
+        driveId,
+        readOnly,
+        command,
+        workspace,
+      });
+    } catch (err) {
+      return Promise.resolve(emptyResult("not_started", err instanceof Error ? err.message : String(err)));
+    }
     const startedAt = Date.now();
 
     return new Promise((resolve) => {
@@ -326,8 +379,8 @@ export class DriveSandbox implements IDriveSandbox {
         signal?.addEventListener("abort", onAbort, { once: true });
         cleanups.push(() => signal?.removeEventListener("abort", onAbort));
       }
-      // Mid-run counterpart of the check in run(): a writable drive can fill the disk while the command runs.
-      if (!readOnly) {
+      // Mid-run counterpart of the check in run(): a writable mount can fill the disk while the command runs.
+      if (writes) {
         cleanups.push(
           watchDiskRoom(
             () => this.diskRoom(driveId),
