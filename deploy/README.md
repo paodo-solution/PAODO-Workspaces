@@ -22,7 +22,10 @@ then restrict inbound access:
 ```bash
 git clone https://github.com/paodo-solution/PAODO-Workspaces.git
 cd PAODO-Workspaces
+VERSION=$(git tag -l 'v*' --sort=-v:refname | grep -v -e '-' | head -1)   # the latest release
+git checkout "$VERSION"
 cp .env.example .env
+echo "PAODO_VERSION=${VERSION#v}" >> .env
 chmod 600 .env
 nano .env
 ```
@@ -75,7 +78,8 @@ profile at a time, and use the resulting host metrics and events to find a safe 
 ## 3. Start PAODO
 
 ```bash
-docker compose up --build -d
+docker compose pull
+docker compose up -d --no-build
 docker compose ps
 ```
 
@@ -183,25 +187,25 @@ remote address, so the block lands on you, not on the gateway.
 
 ## Update
 
+Before updating, read the new release's notes on the
+[Releases page](https://github.com/paodo-solution/PAODO-Workspaces/releases) and back up, since schema
+migrations cannot be undone. With [offsite backups](../doc/backup-restic.md) set up, run
+`bash scripts/backup-offsite.sh`.
+
 ```bash
-git pull
-
-# Without the optional gateway:
-docker compose up --build -d
-
-# With the optional gateway:
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.workspace-api.yml \
-  up --build -d
+git fetch --tags
+VERSION=$(git tag -l 'v*' --sort=-v:refname | grep -v -e '-' | head -1)   # the latest release
+git checkout "$VERSION"
+sed -i "s/^PAODO_VERSION=.*/PAODO_VERSION=${VERSION#v}/" .env
+docker compose pull
+docker compose up -d --no-build
 ```
 
-Always rebuild both `app` and `credproxy`: they now use separate images, and either side can change
-the credential-injection contract. A scoped rebuild can leave the other side on stale code and
-silently break per-workspace secret injection.
+With the optional gateway, pass `-f docker-compose.yml -f docker-compose.workspace-api.yml` to both
+`docker compose` commands. To roll back, do the same with `VERSION` set to the previous release's tag.
 
 A change to `deploy/caddy/Caddyfile` alone needs no rebuild and no recreate — the directory is
-mounted, so the container reads whatever the pull left there:
+mounted, so the container reads whatever the checkout left there:
 
 ```bash
 docker compose \
@@ -219,6 +223,9 @@ gateway up — the safe failure, but a quiet one, so success is worth proving ra
 
 Schema migrations run automatically at startup and cannot be reversed: once they
 apply, the previous release refuses to start against the migrated database.
+
+To run unreleased code instead, leave `PAODO_VERSION` out of `.env`, check out the branch or commit,
+and add `--build` to `up`. Never use `--build` while `PAODO_VERSION` is set.
 
 ## Logs
 
