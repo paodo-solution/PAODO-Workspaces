@@ -68,8 +68,8 @@ a callback Node invokes directly, so no `.catch()` sees it. It reaches the proce
 exhaust the heap outright, which no `try/catch` can intercept at all. Both were reachable from
 ordinary agent tool calls, so each path now has a ceiling.
 
-The `drive_*` tools were a third case, and a distinct one: drives are read **host-side**, never
-mounted into a container, so they sit above every ceiling built around the container transport and
+`drive_download` and `drive_upload` were a third case, and a distinct one: they copy **host-side**,
+outside any container, so they sit above every ceiling built around the container transport and
 were bounded by nothing at all. An agent asking to read a large file on a shared drive was enough
 to take the instance down. They are bounded now too, and by refusal rather than truncation — both
 transfer tools copy bytes, and half a database written to a destination is corruption that reports
@@ -111,7 +111,7 @@ Neither miss was visible from any one file.
 
 **Filesystem**
 
-- The agent can plant symlinks in its workspace, and the app shares its uid, so the app never follows one. Every host-side file operation on a workspace or drive (file panel, uploads, the upload sweeper, ZIP and tar transfers, moves, and every `drive_*` tool on both the workspace and the drive side) goes through `lib/files/rootedFs.ts`, which opens each directory on the path with `O_NOFOLLOW` and reaches the next one through that descriptor (`/proc/self/fd`), so swapping a component for a link mid-operation cannot redirect it. A link is refused or skipped wherever it points, inside the workspace included; deleting a link removes the link. A walk holds one descriptor per level, so nothing is opened more than 100 directories deep. This guarantee is Linux-only: on macOS dev a link is still refused, but a swap can race
+- The agent can plant symlinks in its workspace, and the app shares its uid, so the app never follows one. Every host-side file operation on a workspace or drive (file panel, uploads, the upload sweeper, ZIP and tar transfers, moves, and `drive_download`/`drive_upload` on both the workspace and the drive side) goes through `lib/files/rootedFs.ts`, which opens each directory on the path with `O_NOFOLLOW` and reaches the next one through that descriptor (`/proc/self/fd`), so swapping a component for a link mid-operation cannot redirect it. A link is refused or skipped wherever it points, inside the workspace included; deleting a link removes the link. A walk holds one descriptor per level, so nothing is opened more than 100 directories deep. This guarantee is Linux-only: on macOS dev a link is still refused, but a swap can race
 - `AGENTS.md` and `.skills/*.json` are read as regular files only, checked on the opened descriptor
 - The file watcher does not follow symlinks
 - File tools reject paths outside `/workspace` lexically. `file_read`, `file_write`, `file_edit` and `list_directory` run inside the container, so they follow symlinks to container-internal paths (e.g. `/etc/passwd`) — they can reach nothing the agent cannot already reach as `dev`

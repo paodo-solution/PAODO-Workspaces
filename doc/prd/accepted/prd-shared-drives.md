@@ -18,7 +18,7 @@ Let users create shared drives, connect them to multiple workspaces, and let age
 
 - Agent-to-agent signaling (agent A notifying agent B that a file is ready)
 - Agent-created drives
-- Access control per drive connection (all connections are read-write)
+- Access control per drive connection (access is set per drive: read-only for agents unless writable)
 
 ## User stories
 
@@ -46,11 +46,9 @@ Let users create shared drives, connect them to multiple workspaces, and let age
 
 | Tool             | What it does                                                                   |
 | ---------------- | ------------------------------------------------------------------------------ |
-| `drive_ls`       | No args: list connected drives. With drive + path: list directory contents     |
-| `drive_read`     | Read a file's text content into agent context                                  |
-| `drive_delete`   | Delete a file or folder                                                        |
+| `drive_terminal` | Run a shell command on the drive in a throwaway sandbox                        |
 | `drive_download` | Copy a file from a drive into the workspace at `downloads/<drive-name>/<path>` |
-| `drive_upload`   | Copy a file from the workspace into a drive                                    |
+| `drive_upload`   | Copy a file from the workspace into a drive (writable drives only)             |
 
 **Conflict behavior**
 
@@ -59,7 +57,7 @@ A drive is a plain live filesystem: one file per path, newest wins. Agents act f
 **Drive file browser (UI)**
 
 - Drives appear as folder-style nodes in the graph; clicking a drive node opens a file browser that reuses the workspace file tree + viewer (view, edit, upload, download).
-- Drives are passive storage — never mounted into a container — so all drive file operations run host-side.
+- Drives are never mounted into a workspace container; the browser's file operations run host-side.
 
 **System prompt injection**
 
