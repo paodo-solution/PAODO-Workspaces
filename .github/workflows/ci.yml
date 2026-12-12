@@ -1,4 +1,4 @@
-# Lint and unit tests on every PR; images.yml calls it too, so no image is published from red code.
+# Lint, type check and unit tests on every PR; images.yml calls it too, so no image is published from red code.
 # Docker-backed integration and e2e tests stay local (npm run test:integration, npm run test:e2e).
 name: CI
 
@@ -25,4 +25,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      # vitest runs TypeScript without checking types, which only next build does, at release time.
+      - run: npx tsc --noEmit
       - run: npm test
