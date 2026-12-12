@@ -1,0 +1,253 @@
+// The cage's security rests on its docker flags, so the argv is pinned flag by flag. The runner is driven
+// with a fake `docker run` client: output bounding, the kill on abort and timeout, the slot ceiling.
+import { EventEmitter } from "events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DRIVE_TERMINAL_KILL_AFTER_MS, DRIVE_TERMINAL_SLOT_WAIT_MS, MAX_INLINE_BYTES } from "../limits";
+
+const spawn = vi.hoisted(() => vi.fn());
+vi.mock("child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("child_process")>()),
+  spawn,
+}));
+
+import { CageSlots, DriveSandbox, driveCageArgs } from "./driveSandbox";
+import type { IDockerClient } from "./dockerClient";
+
+type FakeProc = EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; kill: ReturnType<typeof vi.fn> };
+
+function fakeProc(): FakeProc {
+  return Object.assign(new EventEmitter(), {
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+    kill: vi.fn(),
+  });
+}
+
+function fakeDocker(cmd = vi.fn(async () => ({ stdout: "", stderr: "", code: 0 }))) {
+  return { docker: { cmd, exec: vi.fn() } as unknown as IDockerClient, cmd };
+}
+
+// run() takes its slot asynchronously before spawning, so the fake client exists only a few ticks later.
+async function started(): Promise<void> {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+function sandbox(docker: IDockerClient, max = 4) {
+  return new DriveSandbox(docker, {
+    image: "paodo-workspace",
+    volume: () => "paodo_ws_workspaces",
+    slots: new CageSlots(max),
+  });
+}
+
+const SPEC = {
+  name: "paodo-drive-1",
+  image: "paodo-workspace",
+  volume: "paodo_ws_workspaces",
+  driveId: "d1",
+  command: "rg -l TODO | head",
+};
+
+describe("driveCageArgs", () => {
+  it("mounts the drive read-only by the kernel when the drive is not writable", () => {
+    const args = driveCageArgs({ ...SPEC, readOnly: true });
+    expect(args).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1,readonly");
+  });
+
+  it("mounts it writable only when asked", () => {
+    const args = driveCageArgs({ ...SPEC, readOnly: false });
+    expect(args).toContain("type=volume,source=paodo_ws_workspaces,target=/drive,volume-subpath=.drives/d1");
+    expect(args.join(" ")).not.toContain(",readonly");
+  });
+
+  it("isolates the cage: no network, read-only root, uid 1000, no capabilities, no new privileges", () => {
+    const joined = driveCageArgs({ ...SPEC, readOnly: true }).join(" ");
+    for (const flag of [
+      "run --rm --name paodo-drive-1",
+      "--network none",
+      "--read-only",
+      "--user 1000:1000",
+      "--cap-drop ALL",
+      "--security-opt no-new-privileges:true",
+      "--log-driver none",
+      "--pull never",
+      "--memory=256m",
+      "--memory-swap=256m",
+      "--cpus=0.5",
+      "--pids-limit=128",
+      "--tmpfs /tmp:rw,nosuid,nodev,size=64m",
+      "-e BASH_ENV=",
+      "-e HOME=/tmp",
+      "-e PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "--label com.paodo.managed=drive-terminal",
+      "--label com.paodo.volume=paodo_ws_workspaces",
+      "-w /drive",
+    ]) {
+      expect(joined).toContain(flag);
+    }
+  });
+
+  // One argv element, never a shell line on the host: nothing in the command reaches anything but bash -c.
+  it("hands the command to bash -c as a single argument, under timeout", () => {
+    const args = driveCageArgs({ ...SPEC, readOnly: true });
+    expect(args.slice(-8)).toEqual(["paodo-workspace", "timeout", "-k", "5", "60", "bash", "-c", SPEC.command]);
+  });
+});
+
+describe("CageSlots", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("grants up to the ceiling, then serves waiters in arrival order", async () => {
+    const slots = new CageSlots(1);
+    expect(await slots.acquire(1000)).toBe(true);
+    const order: string[] = [];
+    const a = slots.acquire(1000).then((ok) => order.push(`a:${ok}`));
+    const b = slots.acquire(1000).then((ok) => order.push(`b:${ok}`));
+    slots.release();
+    await a;
+    slots.release();
+    await b;
+    expect(order).toEqual(["a:true", "b:true"]);
+    expect(slots.inUse).toBe(1);
+  });
+
+  it("gives up after the wait, and a release then wakes no one who left", async () => {
+    vi.useFakeTimers();
+    const slots = new CageSlots(1);
+    await slots.acquire(1000);
+    const waiting = slots.acquire(1000);
+    vi.advanceTimersByTime(1000);
+    expect(await waiting).toBe(false);
+    slots.release();
+    expect(slots.inUse).toBe(0);
+  });
+
+  it("gives up at once on an aborted call", async () => {
+    const slots = new CageSlots(1);
+    await slots.acquire(1000);
+    const ctrl = new AbortController();
+    const waiting = slots.acquire(60_000, ctrl.signal);
+    ctrl.abort();
+    expect(await waiting).toBe(false);
+  });
+});
+
+describe("DriveSandbox.run", () => {
+  let proc: FakeProc;
+  beforeEach(() => {
+    proc = fakeProc();
+    spawn.mockReset();
+    spawn.mockReturnValue(proc);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("keeps only the head of a large output and counts the rest", async () => {
+    const { docker } = fakeDocker();
+    const running = sandbox(docker).run("d1", "cat big", { readOnly: true });
+    await started();
+    proc.stdout.emit("data", Buffer.alloc(MAX_INLINE_BYTES, "a"));
+    proc.stdout.emit("data", Buffer.alloc(5000, "b"));
+    proc.emit("close", 0);
+    const result = await running;
+    expect(result.outcome).toBe("exited");
+    expect(result.stdout.length).toBe(MAX_INLINE_BYTES);
+    expect(result.stdoutBytes).toBe(MAX_INLINE_BYTES + 5000);
+  });
+
+  it("reports Docker refusing the cage as not started", async () => {
+    const { docker } = fakeDocker();
+    const running = sandbox(docker).run("gone", "ls", { readOnly: true });
+    await started();
+    proc.stderr.emit("data", Buffer.from("error mounting: no such file or directory"));
+    proc.emit("close", 125);
+    const result = await running;
+    expect(result.outcome).toBe("not_started");
+    expect(result.stderr.toString()).toContain("no such file or directory");
+  });
+
+  // Killing the `docker run` client alone would leave the container running.
+  it("kills the cage itself when the call is aborted", async () => {
+    const { docker, cmd } = fakeDocker();
+    const ctrl = new AbortController();
+    const running = sandbox(docker).run("d1", "sleep 30", { readOnly: true, signal: ctrl.signal });
+    await started();
+    ctrl.abort();
+    const name = spawn.mock.calls[0][1][spawn.mock.calls[0][1].indexOf("--name") + 1];
+    expect(cmd).toHaveBeenCalledWith("kill", name);
+    proc.emit("close", 137);
+    expect((await running).outcome).toBe("aborted");
+  });
+
+  it("kills the cage when it outlives its timeout", async () => {
+    vi.useFakeTimers();
+    const { docker, cmd } = fakeDocker();
+    const running = sandbox(docker).run("d1", "sleep 999", { readOnly: true });
+    await started();
+    vi.advanceTimersByTime(DRIVE_TERMINAL_KILL_AFTER_MS);
+    expect(cmd).toHaveBeenCalledWith("kill", expect.stringMatching(/^paodo-drive-/));
+    proc.emit("close", 137);
+    expect((await running).outcome).toBe("timed_out");
+  });
+
+  it("reads exit 124 as the in-cage timeout", async () => {
+    const { docker } = fakeDocker();
+    const running = sandbox(docker).run("d1", "sleep 999", { readOnly: true });
+    await started();
+    proc.emit("close", 124);
+    expect((await running).outcome).toBe("timed_out");
+  });
+
+  it("answers busy when no cage frees up in time, without starting one", async () => {
+    vi.useFakeTimers();
+    const { docker } = fakeDocker();
+    const box = sandbox(docker, 1);
+    const first = box.run("d1", "sleep 30", { readOnly: true });
+    await started();
+    const second = box.run("d1", "ls", { readOnly: true });
+    await started();
+    await vi.advanceTimersByTimeAsync(DRIVE_TERMINAL_SLOT_WAIT_MS);
+    expect((await second).outcome).toBe("busy");
+    expect(spawn).toHaveBeenCalledTimes(1);
+    proc.emit("close", 0);
+    await first;
+  });
+
+  it("frees its slot when the cage ends", async () => {
+    const { docker } = fakeDocker();
+    const box = sandbox(docker, 1);
+    const first = box.run("d1", "ls", { readOnly: true });
+    await started();
+    proc.emit("close", 0);
+    await first;
+    const next = fakeProc();
+    spawn.mockReturnValue(next);
+    const second = box.run("d1", "ls", { readOnly: true });
+    await started();
+    next.emit("close", 0);
+    expect((await second).outcome).toBe("exited");
+  });
+});
+
+describe("DriveSandbox.sweepOrphans", () => {
+  it("removes this deployment's leftover cages and only those", async () => {
+    const cmd = vi.fn(async (...args: string[]) =>
+      args[0] === "ps" ? { stdout: "abc\ndef\n", stderr: "", code: 0 } : { stdout: "", stderr: "", code: 0 },
+    );
+    await sandbox(fakeDocker(cmd).docker).sweepOrphans();
+    expect(cmd).toHaveBeenCalledWith(
+      "ps",
+      "-aq",
+      "--filter",
+      "label=com.paodo.managed=drive-terminal",
+      "--filter",
+      "label=com.paodo.volume=paodo_ws_workspaces",
+    );
+    expect(cmd).toHaveBeenCalledWith("rm", "-f", "abc", "def");
+  });
+
+  it("does nothing when no cage is left", async () => {
+    const cmd = vi.fn(async () => ({ stdout: "", stderr: "", code: 0 }));
+    await sandbox(fakeDocker(cmd).docker).sweepOrphans();
+    expect(cmd).toHaveBeenCalledTimes(1);
+  });
+});

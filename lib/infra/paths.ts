@@ -16,8 +16,12 @@ export const drivesRegistryFile = (root: string = WORKSPACES_ROOT): string => pa
 export const driveConnectionsFile = (root: string = WORKSPACES_ROOT): string =>
   path.join(root, ".drive-connections.json");
 
-/** Root holding every drive's content, one `<driveId>/` subdir each. Never mounted into a container. */
+// Root holding every drive's content, one `<driveId>/` subdir each. Mounted only into a drive_terminal
+// cage, one drive at a time (driveContentSubpath), never into a workspace container.
 export const drivesContentDir = (root: string = WORKSPACES_ROOT): string => path.join(root, ".drives");
+
+/** One drive's content relative to the volume root, the form the volume-subpath mount needs. */
+export const driveContentSubpath = (driveId: string): string => `.drives/${driveId}`;
 
 /** Durable `/home/dev` for one workspace. Relative form is what the volume-subpath mount needs. */
 export const workspaceHomeSubpath = (workspaceId: string): string => `${HOMES_DIR_NAME}/${workspaceId}`;

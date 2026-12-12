@@ -76,6 +76,27 @@ export const MAX_DRIVE_TRANSFER_BYTES = 100 * 1024 * 1024;
 /** Entries `drive_ls` reads and renders per directory; bounds both the scan and the listing text. */
 export const MAX_DRIVE_LISTING_ENTRIES = 1_000;
 
+// ---- Drive terminal — lib/infra/docker/driveSandbox.ts ----
+
+// One throwaway container per drive_terminal call. Sized for rg/jq/a stdlib script, which is the same
+// work on every host; how many may run at once is the host-dependent part (capacityProfile.ts).
+
+export const DRIVE_TERMINAL_MEMORY = "256m";
+export const DRIVE_TERMINAL_CPUS = "0.5";
+/** Only there to stop a fork bomb; a pipeline of a few tools needs a handful. */
+export const DRIVE_TERMINAL_PIDS = 128;
+/** The only writable path besides a writable drive; tmpfs pages count against DRIVE_TERMINAL_MEMORY. */
+export const DRIVE_TERMINAL_TMP_SIZE = "64m";
+/** Enforced inside the cage by `timeout`, so the command, not the host-side client, is what stops. */
+export const DRIVE_TERMINAL_TIMEOUT_S = 60;
+/** Grace `timeout` gives a command after SIGTERM before it sends SIGKILL. */
+export const DRIVE_TERMINAL_TERM_GRACE_S = 5;
+// Past both, the app kills the cage itself: killing the `docker run` client alone would leave the
+// container running. The margin covers the cage's own start.
+export const DRIVE_TERMINAL_KILL_AFTER_MS = (DRIVE_TERMINAL_TIMEOUT_S + DRIVE_TERMINAL_TERM_GRACE_S + 10) * 1000;
+/** How long a call waits for a free cage before failing; what an agent turn tolerates, not a host figure. */
+export const DRIVE_TERMINAL_SLOT_WAIT_MS = 30_000;
+
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----
 
 // Backlog after which a socket gets no more output. The panel keeps 500 lines, so dropped output was

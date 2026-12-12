@@ -3,6 +3,7 @@ import {
   APP_PIDS_LIMIT,
   DEFAULT_APP_CPUS,
   DEFAULT_APP_MEMORY_LIMIT,
+  DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
   DEFAULT_WORKSPACE_CPUS,
   DEFAULT_WORKSPACE_MEMORY_LIMIT,
   DEFAULT_WORKSPACE_PIDS_LIMIT,
@@ -18,6 +19,7 @@ describe("capacity profile", () => {
       workspaceMemoryLimit: DEFAULT_WORKSPACE_MEMORY_LIMIT,
       workspaceCpus: DEFAULT_WORKSPACE_CPUS,
       workspacePidsLimit: DEFAULT_WORKSPACE_PIDS_LIMIT,
+      driveTerminalMaxConcurrent: DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
     });
   });
 
@@ -29,6 +31,7 @@ describe("capacity profile", () => {
         CONTAINER_MEMORY: "768m",
         CONTAINER_CPUS: "0.75",
         CONTAINER_PIDS_LIMIT: "256",
+        DRIVE_TERMINAL_MAX_CONCURRENT: "4",
       }),
     ).toEqual({
       appMemoryLimit: "3g",
@@ -37,8 +40,17 @@ describe("capacity profile", () => {
       workspaceMemoryLimit: "768m",
       workspaceCpus: "0.75",
       workspacePidsLimit: "256",
+      driveTerminalMaxConcurrent: 4,
     });
 
     expect(readCapacityProfile({ APP_MEMORY_LIMIT: "  " }).appMemoryLimit).toBe(DEFAULT_APP_MEMORY_LIMIT);
+  });
+
+  it("never lets a bad cage count disable drive_terminal", () => {
+    for (const value of ["", "0", "-2", "1.5", "lots"]) {
+      expect(readCapacityProfile({ DRIVE_TERMINAL_MAX_CONCURRENT: value }).driveTerminalMaxConcurrent).toBe(
+        DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
+      );
+    }
   });
 });

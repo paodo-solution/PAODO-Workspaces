@@ -52,6 +52,7 @@ import { createWorkspaceSocketHandler } from "./lib/infra/server/workspaceSocket
 import { startScheduler, stopScheduler } from "./lib/infra/schedules/scheduler";
 import { startProxyReconciler, stopProxyReconciler } from "./lib/infra/docker/proxyReconciler";
 import { startUploadSweeper, stopUploadSweeper } from "./lib/uploads/sweeper";
+import { defaultDriveSandbox } from "./lib/infra/docker/defaultDriveSandbox";
 import { startNetworkReaper, stopNetworkReaper } from "./lib/infra/docker/networkReaper";
 import { startPriceRefresher, stopPriceRefresher } from "./lib/models/priceRefresher";
 import { checkApiRateLimit } from "./lib/infra/security/rateLimit";
@@ -410,6 +411,8 @@ assertGitAvailable()
     // In-memory idle timers are lost on restart. Re-arm the task-aware reaper for every container
     // that survived, so one left running through the restart still idles (and recovers task caps).
     await getContainers().resumeIdleReapers();
+    // A drive_terminal cage outlives the app only if the app died mid-call; nothing will collect its result.
+    await defaultDriveSandbox.sweepOrphans();
   })
   // Before the listener opens: in `iap` mode this fetches the provider's signing keys, and a failure
   // must stop the boot rather than leave every request failing closed against an empty key set.
