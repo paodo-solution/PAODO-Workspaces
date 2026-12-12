@@ -121,6 +121,30 @@ describe("formatDriveTerminalResult", () => {
     expect(other).not.toContain("[links]");
   });
 
+  it("says a full device is the sandbox's small /tmp, not the server's disk, whichever tool hit it", () => {
+    for (const stderr of [
+      "sort: write failed: /tmp/sortA1b2: No space left on device",
+      "OSError: [Errno 28] No space left on device",
+    ]) {
+      const text = format(result({ code: 1, stderr: Buffer.from(`${stderr}\n`) }));
+      expect(text).toContain("[tmp] The sandbox's /tmp holds only 64MB; the server's disk is not full.");
+    }
+    expect(format(result({ code: 0 }))).not.toContain("[tmp]");
+  });
+
+  it("leaves a full device to the disk-full note when the reserve stopped the cage", () => {
+    const text = format(
+      result({
+        outcome: "disk_full",
+        code: null,
+        stderr: Buffer.from("cp: error writing 'x': No space left on device\n"),
+      }),
+      false,
+    );
+    expect(text).toContain("[disk full]");
+    expect(text).not.toContain("[tmp]");
+  });
+
   it("says /workspace is not mounted in explore mode, whichever error the read-only root gives", () => {
     const readOnlyRoot = format(
       result({

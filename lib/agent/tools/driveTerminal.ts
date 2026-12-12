@@ -18,6 +18,7 @@ import {
   DRIVE_TERMINAL_MEMORY,
   DRIVE_TERMINAL_SLOT_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
+  DRIVE_TERMINAL_TMP_SIZE,
   MAX_INLINE_BYTES,
   formatOutputBytes,
 } from "@/lib/infra/limits";
@@ -136,6 +137,7 @@ function outputLines(result: DriveCageResult, driveName: string, readOnly: boole
     lines.push(`[stderr]: ${stderrRaw.trim()}${cut}`);
     lines.push(...modeHints(stderrRaw, driveName, readOnly, mode));
     if (LINK_REFUSED.test(stderrRaw)) lines.push(LINK_NOTE);
+    if (NO_SPACE.test(stderrRaw) && result.outcome !== "disk_full") lines.push(TMP_NOTE);
   }
   return lines;
 }
@@ -143,6 +145,12 @@ function outputLines(result: DriveCageResult, driveName: string, readOnly: boole
 // ln, cp and tar name the link they could not make; Python's os.symlink/os.link print `'a' -> 'b'`.
 const LINK_REFUSED = /link[^\n]*operation not permitted|operation not permitted: '[^'\n]*' -> '/i;
 const LINK_NOTE = "[links] drive_terminal cannot create links, anywhere: copy the file itself (cp -L follows links).";
+
+// The server's disk keeps its reserve (a cage that ate it ends as disk_full), so a full device is the small /tmp.
+const NO_SPACE = /no space left on device/i;
+const TMP_NOTE =
+  `[tmp] The sandbox's /tmp holds only ${DRIVE_TERMINAL_TMP_SIZE.toUpperCase()}B; the server's disk is not full. ` +
+  "Put temporary files in your workspace in pull mode: sort -T /workspace, TMPDIR=/workspace/tmp.";
 
 /** Points a command that hit the wrong side's access, or a missing /workspace, at the mode that fits. */
 function modeHints(stderr: string, driveName: string, readOnly: boolean, mode: DriveTerminalMode): string[] {
