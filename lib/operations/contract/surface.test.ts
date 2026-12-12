@@ -106,6 +106,7 @@ it("pins the platform routes and the contract's shape to the contract version", 
           "drive": [
             "name",
             "description",
+            "writable",
           ],
           "schedule": [
             "prompt",

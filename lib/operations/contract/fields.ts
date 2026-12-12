@@ -7,6 +7,7 @@ import { scheduleTickMs } from "@/lib/schedules/tick";
 import type { RunStatus } from "@/lib/schedules/types";
 import { MAX_DASHBOARD_TURNS, type SessionOrigin, type SessionStatus, type ToolStatus } from "@/lib/usage/types";
 import { MAX_DRIVE_NAME_LENGTH } from "@/lib/drives/name";
+import { MAX_DRIVE_DESCRIPTION_LENGTH } from "@/lib/drives/limits";
 import { UPDATABLE_FIELDS as DRIVE_UPDATABLE_FIELDS } from "@/lib/operations/drives/manage";
 import { SCHEDULE_FIELDS } from "@/lib/operations/schedules/schedule";
 import { WORKSPACE_UPDATABLE_FIELDS } from "@/lib/operations/workspace/update";
@@ -116,8 +117,14 @@ const drive: FieldsOf<typeof DRIVE_UPDATABLE_FIELDS> = {
   name: { type: "string", rule: NAME_RULE(MAX_DRIVE_NAME_LENGTH), effect: uniqueName("drive") },
   description: {
     type: "string",
+    rule: `0-${MAX_DRIVE_DESCRIPTION_LENGTH} characters`,
     effect:
       "Shown beside the drive's name to every agent connected to it, so say what belongs in it; empty means none.",
+  },
+  writable: {
+    type: "boolean",
+    effect:
+      "Whether connected agents may change the drive's files; false, the default, keeps it read-only for agents. The UI, API and CLI can always write.",
   },
 };
 

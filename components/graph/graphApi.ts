@@ -13,6 +13,7 @@ export interface DriveItem {
   id: string;
   name: string;
   description?: string;
+  writable?: boolean;
 }
 
 export interface DriveConnectionItem {
@@ -82,8 +83,8 @@ export async function saveGraph(edges: GraphEdge[], positions: Record<string, Ce
   return stored.edges ?? [];
 }
 
-export async function createDrive(name: string, description?: string): Promise<DriveItem> {
-  const response = await send("/api/drives", jsonBody("POST", { name, description }), "Create failed");
+export async function createDrive(name: string, description?: string, writable?: boolean): Promise<DriveItem> {
+  const response = await send("/api/drives", jsonBody("POST", { name, description, writable }), "Create failed");
   return response.json() as Promise<DriveItem>;
 }
 
