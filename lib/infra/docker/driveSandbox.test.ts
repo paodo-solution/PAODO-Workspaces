@@ -29,6 +29,11 @@ function fakeProc(): FakeProc {
   });
 }
 
+/** What Docker 28 prints, with exit 127, when the drive's folder is gone. */
+const MISSING_DRIVE_STDERR =
+  "docker: Error response from daemon: cannot access path /var/lib/docker/volumes/v/_data/.drives/gone: " +
+  "lstat /var/lib/docker/volumes/v/_data/.drives/gone: no such file or directory\n";
+
 function fakeDocker(cmd = vi.fn(async () => ({ stdout: "", stderr: "", code: 0 }))) {
   return { docker: { cmd, exec: vi.fn() } as unknown as IDockerClient, cmd };
 }
@@ -176,6 +181,17 @@ describe("DriveSandbox.run", () => {
     expect(result.stderr.toString()).toContain("no such file or directory");
   });
 
+  it("reports a deleted drive's missing folder (exit 127) as not started", async () => {
+    const { docker } = fakeDocker();
+    const running = sandbox(docker).run("gone", "ls", { readOnly: true });
+    await started();
+    proc.stderr.emit("data", Buffer.from(MISSING_DRIVE_STDERR));
+    proc.emit("close", 127);
+    const result = await running;
+    expect(result.outcome).toBe("not_started");
+    expect(result.code).toBe(127);
+  });
+
   it("keeps a command's own exit 125 as its result, output included", async () => {
     const { docker } = fakeDocker();
     const running = sandbox(docker).run("d1", "echo hello; exit 125", { readOnly: true });
@@ -297,6 +313,14 @@ describe("classifyCageExit", () => {
   it("reads 125 as Docker refusing the cage only when Docker signs the error", () => {
     expect(ranFor(300, 125, "docker: Error response from daemon: no such image")).toBe("not_started");
     expect(ranFor(300, 125, "my script failed")).toBe("exited");
+  });
+
+  // Docker 28 exits 127 for a missing volume subpath, as when a drive is deleted mid-conversation.
+  it("reads 126 and 127 as Docker refusing the cage only when Docker signs the error", () => {
+    expect(ranFor(300, 127, MISSING_DRIVE_STDERR)).toBe("not_started");
+    expect(ranFor(300, 126, "docker: Error response from daemon: permission denied")).toBe("not_started");
+    expect(ranFor(300, 127, "bash: line 1: nope: command not found")).toBe("exited");
+    expect(ranFor(300, 126, "bash: line 1: ./run.sh: Permission denied")).toBe("exited");
   });
 
   it("reads 124 and 137 as the in-cage timeout only once it could have fired", () => {

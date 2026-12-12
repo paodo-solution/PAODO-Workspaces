@@ -202,8 +202,11 @@ function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
 }
 
 const isGone = (stderr: string) => /no such container|is not running/i.test(stderr);
-/** The `docker` client signs its own errors; a command's exit 125 carries no such prefix. */
-const isDockerRefusal = (stderr: string) => /^docker:/.test(stderr);
+// Docker exits 125, or 126/127 when the drive's folder is missing or unreadable, and signs the error
+// `docker:`; a command's own 125-127 (bash: …: command not found) carries no such prefix.
+const DOCKER_REFUSAL_CODES = new Set([125, 126, 127]);
+const isDockerRefusal = (code: number | null, stderr: string) =>
+  code !== null && DOCKER_REFUSAL_CODES.has(code) && /^docker:/.test(stderr);
 
 export type StopReason = "timed_out" | "aborted" | "disk_full";
 
@@ -215,11 +218,11 @@ export interface CageExit {
   spawnError?: string;
 }
 
-// The command can exit 124, 125 or 137 itself: 124/137 mean `timeout` only once it could have fired,
-// and 125 means Docker refused the cage only when Docker says so.
+// The command can exit 124-127 or 137 itself: 124/137 mean `timeout` only once it could have fired,
+// and 125-127 mean Docker refused the cage only when Docker says so.
 export function classifyCageExit({ code, stoppedBy, elapsedMs, stderr, spawnError }: CageExit): DriveCageOutcome {
   if (stoppedBy) return stoppedBy;
-  if (spawnError || (code === 125 && isDockerRefusal(stderr))) return "not_started";
+  if (spawnError || isDockerRefusal(code, stderr)) return "not_started";
   const couldTimeOut = elapsedMs >= DRIVE_TERMINAL_TIMEOUT_S * 1000;
   if ((code === 124 || code === 137) && couldTimeOut) return "timed_out";
   return "exited";

@@ -96,6 +96,17 @@ describe("formatDriveTerminalResult", () => {
     expect(
       format(result({ outcome: "not_started", code: 125, stderr: Buffer.from("no such file or directory") })),
     ).toBe('Error: drive "docs" was not found (it may just have been deleted).');
+    // Docker's real refusal names a host path, which the agent must not see.
+    const missing = format(
+      result({
+        outcome: "not_started",
+        code: 127,
+        stderr: Buffer.from(
+          "docker: Error response from daemon: cannot access path /var/lib/docker/volumes/v/_data/.drives/x: no such file or directory",
+        ),
+      }),
+    );
+    expect(missing).toBe('Error: drive "docs" was not found (it may just have been deleted).');
     expect(format(result({ outcome: "aborted", code: null }))).toBe("[killed] Stopped by user.");
   });
 
