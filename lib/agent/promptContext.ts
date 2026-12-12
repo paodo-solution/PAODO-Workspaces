@@ -87,7 +87,7 @@ function buildDrivesInfo(workspaceId: string): string | undefined {
   const list = drives.map(formatDriveLine).join("\n");
   const anyWritable = drives.some(isDriveWritable);
   const writing = anyWritable
-    ? `Read-only drives refuse any change. On a writable drive, push mode copies your results in from /workspace, and explore mode changes files in place (mv, rm, sed -i): immediate and final, with no history. cp overwrites without a word, so look first or use cp -n.
+    ? `Read-only drives refuse any change. On a writable drive, push mode copies your results in from /workspace, and explore mode changes files in place (mv, rm, sed -i): immediate and final, with no history. A push ends with the existing files it overwrote or deleted; cp --update=none keeps them.
 After pushing a file to a drive, delete your local copy so no stale copy is left behind.`
     : "These drives are read-only for you: you cannot change their files, and push is refused.";
   return `# Connected drives

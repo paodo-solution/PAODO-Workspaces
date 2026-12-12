@@ -242,6 +242,28 @@ describe("DriveTerminalTool", () => {
     expect(mods.mountsFor("push", true, "ws1")).toEqual({ readOnly: false, workspace: { id: "ws1", readOnly: true } });
   });
 
+  it("ends a push with the drive files it overwrote, and only a push that ran", async () => {
+    const drive = mods.store.createDrive("docs", undefined, true);
+    mods.store.connectDrive(drive.id, "ws1");
+    const dir = mods.store.resolveDriveDir("ws1", "docs")!.dir;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "report.md"), "theirs");
+    const run = vi.fn<IDriveSandbox["run"]>(async () => {
+      fs.writeFileSync(path.join(dir, "report.md"), "mine, longer");
+      return result();
+    });
+    const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", { run } as IDriveSandbox);
+
+    expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/report.md .", mode: "push" })).toBe(
+      '(no output)\n[overwrote] 1 existing file on drive "docs" changed during this command: report.md',
+    );
+    expect(await tool.invoke({ drive_name: "docs", command: "sed -i s/a/b/ report.md" })).toBe("(no output)");
+    run.mockResolvedValueOnce(result({ outcome: "not_started", code: 125, stderr: Buffer.from("docker: boom") }));
+    expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/x .", mode: "push" })).toBe(
+      "Error: the drive sandbox could not start: docker: boom",
+    );
+  });
+
   it("refuses an empty command", async () => {
     const { sandbox, run } = fakeSandbox();
     const drive = mods.store.createDrive("docs");

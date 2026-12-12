@@ -6,6 +6,7 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import { z } from "zod";
 import path from "path";
 import { isDriveWritable, resolveDriveDir } from "@/lib/drives/store";
+import { diffDriveSnapshots, formatDriveChanges, snapshotDrive } from "@/lib/drives/driveChanges";
 import type {
   CageWorkspaceMount,
   DriveCageOutcome,
@@ -204,7 +205,7 @@ mode decides what else the sandbox sees:
 - pull: your workspace at /workspace, writable, and the drive read-only. Copy or extract into your workspace: cp -r reports /workspace/reports, jq '.items[] | select(.ok)' data.json > /workspace/ok.json.
 - push: your workspace at /workspace, read-only, and the drive writable (writable drives only). Copy your results in: cp -r /workspace/out results.
 Links cannot be created (ln, cp -s, a link inside a copied folder): copy real files, with cp -rL if needed.
-cp overwrites existing files silently: use cp -n to keep them, cp -v to list what was copied. Changes to a drive are immediate and final, and other agents share it.
+push ends with the drive's files it overwrote or deleted; cp -r --update=none keeps existing ones. cp overwrites silently in explore. Changes to a drive are immediate and final, and other agents share it.
 Every call starts fresh: no network, no installs, and nothing outside /drive and /workspace outlives the call (cd, /tmp, variables). A file it writes is capped at ${DRIVE_TERMINAL_FILE_MAX_BYTES / 1024 / 1024}MB.
 Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a tighter path. Commands stop after ${DRIVE_TERMINAL_TIMEOUT_S}s.`;
   schema = schema;
@@ -230,7 +231,13 @@ Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a
       return `Error: drive "${resolved.drive.name}" is read-only for agents, so push is refused. Use pull to copy from it.`;
     }
     const mounts = mountsFor(mode, writable, path.basename(this.workspaceDir));
+    // The PRD has an overwrite on a shared drive never pass silently, so a push lists the drive around its run.
+    const before = mode === "push" ? await snapshotDrive(resolved.dir) : undefined;
     const result = await this.sandbox.run(resolved.drive.id, command, { ...mounts, signal: config?.signal });
-    return formatDriveTerminalResult(result, resolved.drive.name, mounts.readOnly, mode);
+    const text = formatDriveTerminalResult(result, resolved.drive.name, mounts.readOnly, mode);
+    if (mode !== "push" || result.outcome === "busy" || result.outcome === "not_started") return text;
+    const after = before && (await snapshotDrive(resolved.dir));
+    const changes = before && after ? diffDriveSnapshots(before, after) : undefined;
+    return [text, ...formatDriveChanges(resolved.drive.name, changes)].join("\n");
   }
 }
