@@ -87,16 +87,16 @@ function buildDrivesInfo(workspaceId: string): string | undefined {
   const list = drives.map(formatDriveLine).join("\n");
   const anyWritable = drives.some(isDriveWritable);
   const writing = anyWritable
-    ? `Read-only drives refuse any change. On a writable drive, drive_upload copies your results in, and drive_terminal can change files in place (mv, rm, sed -i): immediate and final, with no history.
-After uploading a file to a drive, delete your local copy so no stale copy is left behind.`
-    : "These drives are read-only for you: you cannot change their files.";
+    ? `Read-only drives refuse any change. On a writable drive, push mode copies your results in from /workspace, and explore mode changes files in place (mv, rm, sed -i): immediate and final, with no history. cp overwrites without a word, so look first or use cp -n.
+After pushing a file to a drive, delete your local copy so no stale copy is left behind.`
+    : "These drives are read-only for you: you cannot change their files, and push is refused.";
   return `# Connected drives
 Your workspace is your local machine. Drives are shared spaces that other agents use too:
 ${list}
-Explore and search a drive with drive_terminal, which runs a shell command with the drive as its current directory; start with \`tree -L 2\` to see its layout. When you need to work on a file, copy it into your workspace with drive_download.
+Work with a drive through drive_terminal, which runs a shell command with the drive as its current directory; start with \`tree -L 2\` in explore mode to see its layout. To work on files with your usual tools, copy them into your workspace in pull mode: cp, or jq and python3 to extract only what you need into /workspace.
 ${writing}
 When handing work to another agent, pass the drive id and the file path — not the file contents.
-downloads/ is disposable — clean it up before ending your turn.
+Pull into downloads/<drive-name>/ unless you need the files elsewhere. downloads/ is disposable — clean it up before ending your turn.
 Need to keep a file? Move it out of downloads/ into the workspace. Anything left inside downloads/ when you finish must be deleted.`;
 }
 

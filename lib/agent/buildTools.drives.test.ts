@@ -1,5 +1,5 @@
-// Which drive tools the model is shown, from the connected drives' access. drive_upload stays callable
-// when unbound, so a call repeated from earlier in a conversation is told why it is refused.
+// Which drive tools the model is shown: drive_terminal alone once a drive is connected, its push mode
+// refused on a read-only drive with the reason.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Drive } from "@/lib/drives/store";
 import type { AgentConfig } from "./interfaces";
@@ -52,20 +52,20 @@ describe("drive tools", () => {
   it("are absent without a connected drive", () => {
     const { bound, toolMap } = build();
     expect(bound).toEqual([]);
-    expect(toolMap.drive_upload).toBeUndefined();
+    expect(toolMap.drive_terminal).toBeUndefined();
   });
 
-  it("show drive_upload only when a connected drive is writable", () => {
+  it("come down to drive_terminal alone, read-only or writable drives alike", () => {
     drives.list = [drive("docs")];
-    expect(build().bound).toEqual(["drive_terminal", "drive_download"]);
+    expect(build().bound).toEqual(["drive_terminal"]);
     drives.list = [drive("docs"), drive("out", true)];
-    expect(build().bound).toEqual(["drive_terminal", "drive_download", "drive_upload"]);
+    expect(build().bound).toEqual(["drive_terminal"]);
   });
 
-  it("answer a drive_upload repeated on a read-only drive with why, not 'unknown tool'", async () => {
+  it("refuse push on a read-only drive with why, before starting a cage", async () => {
     drives.list = [drive("docs")];
-    const upload = build().toolMap.drive_upload as unknown as { invoke(args: object): Promise<unknown> };
-    const result = await upload.invoke({ source_path: "a.txt", drive_name: "docs" });
-    expect(result).toBe('Error: drive "docs" is read-only for agents; nothing was uploaded.');
+    const terminal = build().toolMap.drive_terminal as unknown as { invoke(args: object): Promise<unknown> };
+    const result = await terminal.invoke({ drive_name: "docs", command: "cp -r /workspace/out .", mode: "push" });
+    expect(result).toBe('Error: drive "docs" is read-only for agents, so push is refused. Use pull to copy from it.');
   });
 });

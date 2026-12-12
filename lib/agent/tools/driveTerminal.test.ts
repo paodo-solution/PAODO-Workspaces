@@ -1,5 +1,5 @@
-// What the agent reads back from drive_terminal, and that each call takes the drive's access from the
-// registry as it is now. The cage itself is faked; driveSandbox.test.ts pins its flags.
+// What the agent reads back from drive_terminal, the mounts each mode asks for, and that each call takes the
+// drive's access from the registry as it is now. The cage itself is faked; driveSandbox.test.ts pins its flags.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import os from "os";
@@ -39,7 +39,8 @@ function result(overrides: Partial<DriveCageResult> = {}): DriveCageResult {
   };
 }
 
-const format = (r: DriveCageResult, readOnly = true) => mods.formatDriveTerminalResult(r, "docs", readOnly);
+const format = (r: DriveCageResult, readOnly = true, mode: "explore" | "pull" | "push" = "explore") =>
+  mods.formatDriveTerminalResult(r, "docs", readOnly, mode);
 
 describe("formatDriveTerminalResult", () => {
   it("returns plain output as is", () => {
@@ -82,6 +83,43 @@ describe("formatDriveTerminalResult", () => {
     expect(text).toContain("[stderr]: rm: cannot remove 'a.md': Read-only file system");
     expect(text).toContain('[read-only] Drive "docs" is read-only for agents');
     expect(text).toContain("[exit code 1]");
+  });
+
+  it("points a write on the read-only side at the mode that allows it", () => {
+    const pushHit = format(
+      result({
+        code: 1,
+        stderr: Buffer.from("cp: cannot create regular file '/workspace/a': Read-only file system\n"),
+      }),
+      false,
+      "push",
+    );
+    expect(pushHit).toContain("[read-only] In push mode your workspace is read-only. To write into it, use mode pull.");
+    const pullHit = format(
+      result({ code: 1, stderr: Buffer.from("touch: cannot touch 'x': Read-only file system\n") }),
+      true,
+      "pull",
+    );
+    expect(pullHit).toContain('[read-only] In pull mode drive "docs" is read-only. To write to it, use mode push.');
+    expect(pullHit).not.toContain("read-only for agents");
+  });
+
+  it("says /workspace is not mounted in explore mode, whichever error the read-only root gives", () => {
+    const readOnlyRoot = format(
+      result({
+        code: 1,
+        stderr: Buffer.from("cp: cannot create regular file '/workspace/a': Read-only file system\n"),
+      }),
+    );
+    expect(readOnlyRoot).toContain("[workspace] Your workspace is not mounted in explore mode.");
+    expect(readOnlyRoot).not.toContain("read-only for agents");
+    const text = format(
+      result({
+        code: 1,
+        stderr: Buffer.from("cp: cannot create regular file '/workspace/a': No such file or directory\n"),
+      }),
+    );
+    expect(text).toContain("[workspace] Your workspace is not mounted in explore mode.");
   });
 
   it("keeps partial output and says why a command was stopped", () => {
@@ -134,7 +172,10 @@ describe("DriveTerminalTool", () => {
   it("refuses a drive this workspace is not connected to, without starting a cage", async () => {
     const { sandbox, run } = fakeSandbox();
     mods.store.createDrive("docs");
-    const text = await new mods.DriveTerminalTool("ws1", sandbox).invoke({ drive_name: "docs", command: "ls" });
+    const text = await new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox).invoke({
+      drive_name: "docs",
+      command: "ls",
+    });
     expect(text).toBe('Error: no drive named "docs" is connected to this workspace');
     expect(run).not.toHaveBeenCalled();
   });
@@ -143,7 +184,7 @@ describe("DriveTerminalTool", () => {
     const { sandbox, run } = fakeSandbox();
     const drive = mods.store.createDrive("Docs");
     mods.store.connectDrive(drive.id, "ws1");
-    const tool = new mods.DriveTerminalTool("ws1", sandbox);
+    const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox);
 
     expect(await tool.invoke({ drive_name: "docs", command: "ls" })).toBe("ok");
     expect(run).toHaveBeenLastCalledWith(drive.id, "ls", expect.objectContaining({ readOnly: true }));
@@ -153,13 +194,39 @@ describe("DriveTerminalTool", () => {
     expect(run).toHaveBeenLastCalledWith(drive.id, "touch x", expect.objectContaining({ readOnly: false }));
   });
 
+  it("mounts the workspace's root per mode: none to explore, writable to pull, read-only to push", async () => {
+    const { sandbox, run } = fakeSandbox();
+    const drive = mods.store.createDrive("docs", undefined, true);
+    mods.store.connectDrive(drive.id, "ws1");
+    const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox);
+
+    await tool.invoke({ drive_name: "docs", command: "ls" });
+    expect(run.mock.lastCall![2]).toMatchObject({ readOnly: false, workspace: undefined });
+    await tool.invoke({ drive_name: "docs", command: "cp a /workspace/", mode: "pull" });
+    expect(run.mock.lastCall![2]).toMatchObject({ readOnly: true, workspace: { id: "ws1", readOnly: false } });
+    await tool.invoke({ drive_name: "docs", command: "cp /workspace/a .", mode: "push" });
+    expect(run.mock.lastCall![2]).toMatchObject({ readOnly: false, workspace: { id: "ws1", readOnly: true } });
+  });
+
+  it("refuses push on a read-only drive without starting a cage, and pulls from it", async () => {
+    const { sandbox, run } = fakeSandbox();
+    const drive = mods.store.createDrive("docs");
+    mods.store.connectDrive(drive.id, "ws1");
+    const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox);
+    expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/a .", mode: "push" })).toBe(
+      'Error: drive "docs" is read-only for agents, so push is refused. Use pull to copy from it.',
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(await tool.invoke({ drive_name: "docs", command: "cp a /workspace/", mode: "pull" })).toBe("ok");
+  });
+
   it("refuses an empty command", async () => {
     const { sandbox, run } = fakeSandbox();
     const drive = mods.store.createDrive("docs");
     mods.store.connectDrive(drive.id, "ws1");
-    expect(await new mods.DriveTerminalTool("ws1", sandbox).invoke({ drive_name: "docs", command: "  " })).toBe(
-      "Error: command is empty",
-    );
+    expect(
+      await new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox).invoke({ drive_name: "docs", command: "  " }),
+    ).toBe("Error: command is empty");
     expect(run).not.toHaveBeenCalled();
   });
 });

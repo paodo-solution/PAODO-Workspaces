@@ -121,18 +121,19 @@ describe("buildWorkspacePromptInputs", () => {
     expect(drivesInfo).toContain("downloads/ is disposable");
   });
 
-  // drive_upload is not bound without a writable drive, so the block must not send the agent to it.
-  it("speaks of uploads only when a connected drive is writable", () => {
+  // push is refused without a writable drive, so the block must not send the agent to it.
+  it("speaks of pushing only when a connected drive is writable", () => {
     getDrivesForWorkspace.mockReturnValue([drive("shared")]);
     const readOnly = buildWorkspacePromptInputs("ws1", dir).drivesInfo;
     expect(readOnly).toContain("read-only for you");
-    expect(readOnly).not.toContain("drive_upload");
+    expect(readOnly).toContain("pull mode");
+    expect(readOnly).not.toContain("push mode copies");
 
     getDrivesForWorkspace.mockReturnValue([drive("shared"), drive("out", undefined, "out-id", true)]);
     const mixed = buildWorkspacePromptInputs("ws1", dir).drivesInfo;
     expect(mixed).toContain("- out (id: out-id, writable)");
-    expect(mixed).toContain("drive_upload");
-    expect(mixed).toContain("After uploading a file to a drive, delete your local copy");
+    expect(mixed).toContain("push mode copies your results in");
+    expect(mixed).toContain("After pushing a file to a drive, delete your local copy");
   });
 
   it("gathers AGENTS.md and drives independently in one call", () => {

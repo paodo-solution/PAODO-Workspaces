@@ -38,7 +38,7 @@ describe("drive name policy", () => {
     expectRejected("a\\b");
   });
 
-  // Not just "." and "..": drive_download materializes the drive as a directory inside a workspace,
+  // Not just "." and "..": a pull lands the drive as a directory inside a workspace (downloads/<name>/),
   // where a dotfile-style name shadows the workspace's own hidden directories.
   it("refuses any leading dot, matching the workspace rule", () => {
     expectRejected(".");

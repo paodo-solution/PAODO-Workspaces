@@ -1,11 +1,17 @@
 // drive_terminal: one bash command against a connected drive, in a throwaway cage (lib/infra/docker/
-// driveSandbox.ts). Read-only unless the drive is writable, read from the registry on every call.
+// driveSandbox.ts). Its mode mounts the workspace too, one side writable; access is read on every call.
 
 import { StructuredTool } from "@langchain/core/tools";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { z } from "zod";
+import path from "path";
 import { isDriveWritable, resolveDriveDir } from "@/lib/drives/store";
-import type { DriveCageOutcome, DriveCageResult, IDriveSandbox } from "@/lib/infra/docker/driveSandbox";
+import type {
+  CageWorkspaceMount,
+  DriveCageOutcome,
+  DriveCageResult,
+  IDriveSandbox,
+} from "@/lib/infra/docker/driveSandbox";
 import { RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import {
   DRIVE_TERMINAL_FILE_MAX_BYTES,
@@ -16,12 +22,31 @@ import {
   formatOutputBytes,
 } from "@/lib/infra/limits";
 
+export const DRIVE_TERMINAL_MODES = ["explore", "pull", "push"] as const;
+export type DriveTerminalMode = (typeof DRIVE_TERMINAL_MODES)[number];
+
 const schema = z.object({
   drive_name: z.string().describe("Drive to run the command on, by name or id"),
   command: z.string().describe("The bash command to run, from the drive's root (/drive)"),
+  mode: z
+    .enum(DRIVE_TERMINAL_MODES)
+    .optional()
+    .describe(
+      "explore (default): the drive alone. pull: your workspace mounted writable at /workspace, the drive read-only. push: your workspace read-only at /workspace, the drive writable (writable drives only).",
+    ),
 });
 
-const NARROW_IT = "Narrow it with head, rg -l or a tighter path; to work on a whole file, copy it with drive_download.";
+const NARROW_IT =
+  "Narrow it with head, rg -l or a tighter path; to work on a whole file, copy it to /workspace in pull mode.";
+
+// Experiment only: in pull and push, a link another workspace planted on the drive can reach /workspace.
+// Shipping these modes first needs drives that cannot hold links (see the drive V2 notes).
+function mountsFor(mode: DriveTerminalMode, driveWritable: boolean, workspaceId: string) {
+  const workspace = (readOnly: boolean): CageWorkspaceMount => ({ id: workspaceId, readOnly });
+  if (mode === "pull") return { readOnly: true, workspace: workspace(false) };
+  if (mode === "push") return { readOnly: false, workspace: workspace(true) };
+  return { readOnly: !driveWritable, workspace: undefined };
+}
 
 /** Drops the few NUL bytes of mostly-text output (find -print0) rather than refusing it. */
 function stripNul(buf: Buffer): { text: string; removed: number } {
@@ -61,7 +86,12 @@ function notStartedMessage(driveName: string, stderr: string): string {
 }
 
 /** Turns a cage's result into the tool's text. Pure, so every note the agent can get is testable. */
-export function formatDriveTerminalResult(result: DriveCageResult, driveName: string, readOnly: boolean): string {
+export function formatDriveTerminalResult(
+  result: DriveCageResult,
+  driveName: string,
+  readOnly: boolean,
+  mode: DriveTerminalMode = "explore",
+): string {
   const { outcome } = result;
   switch (outcome) {
     case "busy":
@@ -74,7 +104,7 @@ export function formatDriveTerminalResult(result: DriveCageResult, driveName: st
     case "timed_out":
     case "disk_full": {
       const end = endNote(outcome, result.code);
-      const lines = [...outputLines(result, driveName, readOnly), ...(end ? [end] : [])];
+      const lines = [...outputLines(result, driveName, readOnly, mode), ...(end ? [end] : [])];
       return lines.length ? lines.join("\n") : "(no output)";
     }
     default:
@@ -83,7 +113,7 @@ export function formatDriveTerminalResult(result: DriveCageResult, driveName: st
 }
 
 /** What a command that ran printed, with a note for each cut or refusal its output shows. */
-function outputLines(result: DriveCageResult, driveName: string, readOnly: boolean): string[] {
+function outputLines(result: DriveCageResult, driveName: string, readOnly: boolean, mode: DriveTerminalMode): string[] {
   const lines: string[] = [];
   // Binary output is dropped whole: it is noise in the agent's context, and it knows what to do instead.
   if (looksBinary(result.stdout)) {
@@ -104,9 +134,7 @@ function outputLines(result: DriveCageResult, driveName: string, readOnly: boole
     const cut =
       result.stderrBytes > result.stderr.length ? ` … (${formatOutputBytes(result.stderrBytes)} of stderr)` : "";
     lines.push(`[stderr]: ${stderrRaw.trim()}${cut}`);
-    if (readOnly && /read-only file system/i.test(stderrRaw)) {
-      lines.push(`[read-only] Drive "${driveName}" is read-only for agents: no command can change it.`);
-    }
+    lines.push(...modeHints(stderrRaw, driveName, readOnly, mode));
     if (/file size limit exceeded/i.test(stderrRaw)) {
       lines.push(
         `[limit] A file written by drive_terminal is cut at ${formatOutputBytes(DRIVE_TERMINAL_FILE_MAX_BYTES)}.`,
@@ -114,6 +142,26 @@ function outputLines(result: DriveCageResult, driveName: string, readOnly: boole
     }
   }
   return lines;
+}
+
+/** Points a command that hit the wrong side's access, or a missing /workspace, at the mode that fits. */
+function modeHints(stderr: string, driveName: string, readOnly: boolean, mode: DriveTerminalMode): string[] {
+  const readOnlyHit = /read-only file system/i.test(stderr);
+  // Nothing is mounted there in explore mode, and the cage's root is read-only, so either error can show.
+  if (mode === "explore" && stderr.includes("/workspace")) {
+    return [
+      "[workspace] Your workspace is not mounted in explore mode. Use mode pull to copy into it, or push to copy from it.",
+    ];
+  }
+  if (readOnlyHit && mode === "push" && stderr.includes("/workspace")) {
+    return ["[read-only] In push mode your workspace is read-only. To write into it, use mode pull."];
+  }
+  if (readOnlyHit && mode === "pull") {
+    return [`[read-only] In pull mode drive "${driveName}" is read-only. To write to it, use mode push.`];
+  }
+  if (readOnlyHit && readOnly)
+    return [`[read-only] Drive "${driveName}" is read-only for agents: no command can change it.`];
+  return [];
 }
 
 type RanOutcome = Extract<DriveCageOutcome, "exited" | "timed_out" | "disk_full">;
@@ -145,30 +193,38 @@ function unhandled(outcome: never): never {
 export class DriveTerminalTool extends StructuredTool<typeof schema> {
   name = "drive_terminal";
   description = `Run a bash command on a shared drive, in a throwaway sandbox where the drive is the current directory (/drive).
-Use it to explore and search a drive: ls, tree, find, rg (ripgrep), fdfind, grep, jq, head, wc, python3 (standard library only).
-Every call starts fresh: no network, no installs, your workspace is not mounted, and nothing outside /drive outlives the call (cd, /tmp, variables).
-Read-only drives refuse any change; on a writable drive, changes (mv, rm, sed -i) are immediate and final, and a file it writes is capped at ${DRIVE_TERMINAL_FILE_MAX_BYTES / 1024 / 1024}MB.
-Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a tighter path. Commands stop after ${DRIVE_TERMINAL_TIMEOUT_S}s.
-To work on a file in your workspace, copy it there with drive_download.`;
+Tools: ls, tree, find, rg (ripgrep), fdfind, grep, jq, head, wc, cp, python3 (standard library only). No rsync.
+mode decides what else the sandbox sees:
+- explore (default): the drive alone, to look around and search. Writable drives can be changed in place.
+- pull: your workspace at /workspace, writable, and the drive read-only. Copy or extract into your workspace: cp -r reports /workspace/reports, jq '.items[] | select(.ok)' data.json > /workspace/ok.json.
+- push: your workspace at /workspace, read-only, and the drive writable (writable drives only). Copy your results in: cp -r /workspace/out results.
+cp overwrites existing files silently: use cp -n to keep them, cp -v to list what was copied. Changes to a drive are immediate and final, and other agents share it.
+Every call starts fresh: no network, no installs, and nothing outside /drive and /workspace outlives the call (cd, /tmp, variables). A file it writes is capped at ${DRIVE_TERMINAL_FILE_MAX_BYTES / 1024 / 1024}MB.
+Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a tighter path. Commands stop after ${DRIVE_TERMINAL_TIMEOUT_S}s.`;
   schema = schema;
 
   constructor(
     private readonly workspaceId: string,
+    private readonly workspaceDir: string,
     private readonly sandbox: IDriveSandbox,
   ) {
     super();
   }
 
   protected async _call(
-    { drive_name, command }: z.infer<typeof schema>,
+    { drive_name, command, mode = "explore" }: z.infer<typeof schema>,
     _runManager?: unknown,
     config?: RunnableConfig,
   ): Promise<string> {
     const resolved = resolveDriveDir(this.workspaceId, drive_name);
     if (!resolved) return `Error: no drive named "${drive_name}" is connected to this workspace`;
     if (!command.trim()) return "Error: command is empty";
-    const readOnly = !isDriveWritable(resolved.drive);
-    const result = await this.sandbox.run(resolved.drive.id, command, { readOnly, signal: config?.signal });
-    return formatDriveTerminalResult(result, resolved.drive.name, readOnly);
+    const writable = isDriveWritable(resolved.drive);
+    if (mode === "push" && !writable) {
+      return `Error: drive "${resolved.drive.name}" is read-only for agents, so push is refused. Use pull to copy from it.`;
+    }
+    const mounts = mountsFor(mode, writable, path.basename(this.workspaceDir));
+    const result = await this.sandbox.run(resolved.drive.id, command, { ...mounts, signal: config?.signal });
+    return formatDriveTerminalResult(result, resolved.drive.name, mounts.readOnly, mode);
   }
 }
