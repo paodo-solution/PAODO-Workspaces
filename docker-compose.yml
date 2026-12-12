@@ -30,7 +30,8 @@ services:
       dockerfile: Dockerfile
       args:
         - PORT=${PORT:-3000}
-    image: paodo_ws_app
+    # With PAODO_VERSION set, a release's images are pulled (`up --no-build`); without it, built here as :local.
+    image: ghcr.io/paodo-solution/paodo-workspaces:${PAODO_VERSION:-local}
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
     env_file:
@@ -43,6 +44,8 @@ services:
       - PAODO_PROVIDER_VAULT_ROOT=/var/lib/paodo/provider-vault
       - PAODO_WORKSPACE_SECRET_VAULT_ROOT=/var/lib/paodo/workspace-secret-vault
       - PAODO_LLM_PROXY_URL=http://llm-proxy:9997
+      # Empty without a version, so the sandbox is built from Dockerfile.workspace.
+      - PAODO_WORKSPACE_IMAGE_SOURCE=${PAODO_VERSION:+ghcr.io/paodo-solution/paodo-workspaces-sandbox:${PAODO_VERSION:-}}
     # State lives under /var/lib/paodo, never under /app: the dev overlay bind-mounts the working
     # tree at /app, and Docker creates a mount point for every volume — nested here, each one would
     # appear as an empty directory in the maintainer's repository.
@@ -94,7 +97,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.credproxy
-    image: paodo_ws_credproxy
+    image: ghcr.io/paodo-solution/paodo-workspaces-credproxy:${PAODO_VERSION:-local}
     container_name: paodo_ws_credproxy
     # No env_file: .env here. Inheriting the app's .env would put the admin PASSWORD/USERNAME into
     # the one container the untrusted sandbox can reach, for no functional reason. Recoverable
@@ -135,8 +138,8 @@ services:
   # The only container that can open provider keys. The app sends model calls here with a placeholder key and
   # this adds the real one, for a fixed list of provider hosts. Reachable from the app alone, over llm_net.
   llm-proxy:
-    # The image credproxy builds; never pulled, since it exists only locally once credproxy is built.
-    image: paodo_ws_credproxy
+    # credproxy's image, which credproxy builds or pulls; never pulled here, so a :local tag is never looked up.
+    image: ghcr.io/paodo-solution/paodo-workspaces-credproxy:${PAODO_VERSION:-local}
     pull_policy: never
     command: ["llmProxyEntry.cjs"]
     # No env_file: .env here, for the same reason as credproxy.
@@ -171,8 +174,8 @@ services:
   # One-shot, before app and both proxies on every `up`: creates each vault's key pair and vault, migrates
   # former vaults, and exits non-zero (stopping the deploy) if a vault and its key don't match.
   vault-init:
-    # The image credproxy builds; never pulled, since it exists only locally once credproxy is built.
-    image: paodo_ws_credproxy
+    # credproxy's image, which credproxy builds or pulls; never pulled here, so a :local tag is never looked up.
+    image: ghcr.io/paodo-solution/paodo-workspaces-credproxy:${PAODO_VERSION:-local}
     pull_policy: never
     command: ["vaultInitEntry.cjs"]
     environment:

@@ -79,6 +79,8 @@ docker compose up --build -d
 docker compose ps
 ```
 
+This builds from your checkout. To run a release's prebuilt images instead, see [From a release](#from-a-release).
+
 The app listens on `127.0.0.1:3000` by default. Keep that port private.
 
 ### Backups and credential handoff
@@ -183,6 +185,35 @@ remote address, so the block lands on you, not on the gateway.
 
 ## Update
 
+A server runs either a release's prebuilt images or images built from its checkout. `PAODO_VERSION`
+in `.env` decides which.
+
+### From a release
+
+Check out the release's tag, so the compose files match its images, and set its version:
+
+```bash
+git fetch --tags
+git checkout v0.3.0
+# in .env: PAODO_VERSION=0.3.0
+
+# Without the optional gateway:
+docker compose pull
+docker compose up -d --no-build
+
+# With the optional gateway:
+docker compose -f docker-compose.yml -f docker-compose.workspace-api.yml pull
+docker compose -f docker-compose.yml -f docker-compose.workspace-api.yml up -d --no-build
+```
+
+Keep `PAODO_VERSION` in `.env`: without it, the next `up` builds from source. Never pass `--build`
+while it is set, or a local build takes the release's name. To roll back, do the same with the
+previous tag, unless a schema migration ran (see below).
+
+### From source
+
+Leave `PAODO_VERSION` out of `.env`:
+
 ```bash
 git pull
 
@@ -199,6 +230,8 @@ docker compose \
 Always rebuild both `app` and `credproxy`: they now use separate images, and either side can change
 the credential-injection contract. A scoped rebuild can leave the other side on stale code and
 silently break per-workspace secret injection.
+
+### Either way
 
 A change to `deploy/caddy/Caddyfile` alone needs no rebuild and no recreate — the directory is
 mounted, so the container reads whatever the pull left there:
