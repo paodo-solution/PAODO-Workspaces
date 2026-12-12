@@ -7,6 +7,8 @@ import Link from "next/link";
 import FileTreePanel from "@/components/workspace/FileTreePanel";
 import FileViewer, { type FileViewerHandle } from "@/components/workspace/FileViewer";
 import TopBar from "@/components/layout/TopBar";
+import ConfirmModal from "@/components/shared/ConfirmModal";
+import { Switch } from "@/components/shared/Switch";
 import { useDragResize } from "@/lib/client/hooks/useDragResize";
 import { remapMovedPath } from "@/lib/client/fileMove";
 
@@ -18,6 +20,8 @@ export default function DrivePage({ params }: { params: Promise<{ id: string }> 
   // null until loaded, so the toggle never shows a state the drive may not have.
   const [writable, setWritable] = useState<boolean | null>(null);
   const [savingAccess, setSavingAccess] = useState(false);
+  // The access the user asked for, held until they confirm it.
+  const [pendingAccess, setPendingAccess] = useState<boolean | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -54,6 +58,7 @@ export default function DrivePage({ params }: { params: Promise<{ id: string }> 
       setAccessError(err instanceof Error ? err.message : "Failed to change agent access");
     } finally {
       setSavingAccess(false);
+      setPendingAccess(null);
     }
   };
 
@@ -96,18 +101,13 @@ export default function DrivePage({ params }: { params: Promise<{ id: string }> 
         }
         right={
           writable !== null && (
-            <label
-              className="flex items-center gap-2 text-sm text-text-2 cursor-pointer"
+            <Switch
+              checked={writable}
+              onChange={setPendingAccess}
+              label="Agents can edit"
               title="Off: connected agents can read this drive but not change it."
-            >
-              <input
-                type="checkbox"
-                checked={writable}
-                disabled={savingAccess}
-                onChange={(event) => void changeAccess(event.target.checked)}
-              />
-              Agents can edit files
-            </label>
+              disabled={savingAccess}
+            />
           )
         }
         error={accessError}
@@ -163,6 +163,21 @@ export default function DrivePage({ params }: { params: Promise<{ id: string }> 
           )}
         </div>
       </div>
+
+      {pendingAccess !== null && (
+        <ConfirmModal
+          title={pendingAccess ? "Let agents edit this drive?" : "Make this drive read-only for agents?"}
+          confirmLabel={pendingAccess ? "Allow edits" : "Make read-only"}
+          busyLabel="Saving…"
+          busy={savingAccess}
+          onConfirm={() => void changeAccess(pendingAccess)}
+          onCancel={() => setPendingAccess(null)}
+        >
+          {pendingAccess
+            ? `Every agent connected to “${driveName || "this drive"}” will be able to create, change and delete its files.`
+            : `Connected agents will still read “${driveName || "this drive"}” but can no longer change it.`}
+        </ConfirmModal>
+      )}
     </div>
   );
 }

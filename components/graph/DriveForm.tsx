@@ -4,6 +4,7 @@
 // failure so the user can correct the input.
 import { useState } from "react";
 import { Spinner } from "@/components/shared/Spinner";
+import { Switch } from "@/components/shared/Switch";
 import { MAX_DRIVE_DESCRIPTION_LENGTH } from "@/lib/drives/limits";
 
 interface DriveFormProps {
@@ -58,15 +59,14 @@ export default function DriveForm({ onCreate, onClose }: DriveFormProps) {
           if (event.key === "Escape") close();
         }}
       />
-      <label className="flex items-center gap-2 text-sm text-text-2 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={writable}
-          disabled={creating}
-          onChange={(event) => setWritable(event.target.checked)}
-        />
-        Agents can edit files
-      </label>
+      <Switch
+        checked={writable}
+        onChange={setWritable}
+        label="Agents can edit"
+        title="Off: connected agents can read this drive but not change it."
+        disabled={creating}
+        className="self-start"
+      />
       <div className="flex gap-2 items-center">
         <button
           className="btn btn-primary btn-sm gap-1.5 disabled:opacity-100 disabled:bg-primary disabled:border-primary disabled:cursor-wait"
