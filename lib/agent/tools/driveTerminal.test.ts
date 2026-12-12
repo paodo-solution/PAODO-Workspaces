@@ -272,13 +272,40 @@ describe("DriveTerminalTool", () => {
     const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", { run } as IDriveSandbox);
 
     expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/report.md .", mode: "push" })).toBe(
-      '(no output)\n[overwrote] 1 existing file on drive "docs" changed during this command: report.md',
+      '(no output)\n[overwrote] 1 existing file on drive "docs" changed during this command: report.md\n' +
+        "[local copy] Delete pushed files from your workspace with execute_command (rm).",
     );
     expect(await tool.invoke({ drive_name: "docs", command: "sed -i s/a/b/ report.md" })).toBe("(no output)");
     run.mockResolvedValueOnce(result({ outcome: "not_started", code: 125, stderr: Buffer.from("docker: boom") }));
     expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/x .", mode: "push" })).toBe(
       'Error: drive "docs" is not accessible.',
     );
+  });
+
+  it("reminds to delete the local copy only after a clean push that wrote to the drive", async () => {
+    const drive = mods.store.createDrive("docs", undefined, true);
+    mods.store.connectDrive(drive.id, "ws1");
+    const dir = mods.store.resolveDriveDir("ws1", "docs")!.dir;
+    fs.mkdirSync(dir, { recursive: true });
+    const run = vi.fn<IDriveSandbox["run"]>(async () => {
+      fs.writeFileSync(path.join(dir, "new.md"), "mine");
+      return result();
+    });
+    const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", { run } as IDriveSandbox);
+
+    expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/new.md .", mode: "push" })).toBe(
+      '(no output)\n[new] 1 new file on drive "docs".\n' +
+        "[local copy] Delete pushed files from your workspace with execute_command (rm).",
+    );
+    run.mockResolvedValueOnce(result());
+    expect(await tool.invoke({ drive_name: "docs", command: "ls /workspace", mode: "push" })).toBe("(no output)");
+    run.mockImplementationOnce(async () => {
+      fs.writeFileSync(path.join(dir, "half.md"), "part");
+      return result({ code: 1, stderr: Buffer.from("cp: error writing 'out/b': Input/output error\n") });
+    });
+    const failed = await tool.invoke({ drive_name: "docs", command: "cp -r /workspace/out .", mode: "push" });
+    expect(failed).toContain('[new] 1 new file on drive "docs".');
+    expect(failed).not.toContain("[local copy]");
   });
 
   it("refuses an empty command", async () => {
