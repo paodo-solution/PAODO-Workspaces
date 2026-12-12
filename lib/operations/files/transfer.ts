@@ -259,6 +259,8 @@ async function extractToStage(body: Readable, stageDir: string): Promise<StagedT
 
   const completed = new Promise<void>((resolve, reject) => {
     extract.on("entry", (header, stream, next) => {
+      // A refused entry is destroyed with the extract; its error reaches the caller through extract's.
+      stream.on("error", () => {});
       void (async () => {
         const relPath = archivePath(header.name);
 
