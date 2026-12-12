@@ -39,12 +39,12 @@ const schema = z.object({
 const NARROW_IT =
   "Narrow it with head, rg -l or a tighter path; to work on a whole file, copy it to /workspace in pull mode.";
 
-// Experiment only: in pull and push, a link another workspace planted on the drive can reach /workspace.
-// Shipping these modes first needs drives that cannot hold links (see the drive V2 notes).
-function mountsFor(mode: DriveTerminalMode, driveWritable: boolean, workspaceId: string) {
+// A link on the drive would bridge it to /workspace; the cage's seccomp profile keeps any from being made.
+// push still mounts the drive by its own access, a second barrier behind the refusal in _call.
+export function mountsFor(mode: DriveTerminalMode, driveWritable: boolean, workspaceId: string) {
   const workspace = (readOnly: boolean): CageWorkspaceMount => ({ id: workspaceId, readOnly });
   if (mode === "pull") return { readOnly: true, workspace: workspace(false) };
-  if (mode === "push") return { readOnly: false, workspace: workspace(true) };
+  if (mode === "push") return { readOnly: !driveWritable, workspace: workspace(true) };
   return { readOnly: !driveWritable, workspace: undefined };
 }
 
@@ -135,6 +135,7 @@ function outputLines(result: DriveCageResult, driveName: string, readOnly: boole
       result.stderrBytes > result.stderr.length ? ` … (${formatOutputBytes(result.stderrBytes)} of stderr)` : "";
     lines.push(`[stderr]: ${stderrRaw.trim()}${cut}`);
     lines.push(...modeHints(stderrRaw, driveName, readOnly, mode));
+    if (LINK_REFUSED.test(stderrRaw)) lines.push(LINK_NOTE);
     if (/file size limit exceeded/i.test(stderrRaw)) {
       lines.push(
         `[limit] A file written by drive_terminal is cut at ${formatOutputBytes(DRIVE_TERMINAL_FILE_MAX_BYTES)}.`,
@@ -143,6 +144,10 @@ function outputLines(result: DriveCageResult, driveName: string, readOnly: boole
   }
   return lines;
 }
+
+// ln, cp and tar name the link they could not make; Python's os.symlink/os.link print `'a' -> 'b'`.
+const LINK_REFUSED = /link[^\n]*operation not permitted|operation not permitted: '[^'\n]*' -> '/i;
+const LINK_NOTE = "[links] drive_terminal cannot create links, anywhere: copy the file itself (cp -L follows links).";
 
 /** Points a command that hit the wrong side's access, or a missing /workspace, at the mode that fits. */
 function modeHints(stderr: string, driveName: string, readOnly: boolean, mode: DriveTerminalMode): string[] {
@@ -198,6 +203,7 @@ mode decides what else the sandbox sees:
 - explore (default): the drive alone, to look around and search. Writable drives can be changed in place.
 - pull: your workspace at /workspace, writable, and the drive read-only. Copy or extract into your workspace: cp -r reports /workspace/reports, jq '.items[] | select(.ok)' data.json > /workspace/ok.json.
 - push: your workspace at /workspace, read-only, and the drive writable (writable drives only). Copy your results in: cp -r /workspace/out results.
+Links cannot be created (ln, cp -s, a link inside a copied folder): copy real files, with cp -rL if needed.
 cp overwrites existing files silently: use cp -n to keep them, cp -v to list what was copied. Changes to a drive are immediate and final, and other agents share it.
 Every call starts fresh: no network, no installs, and nothing outside /drive and /workspace outlives the call (cd, /tmp, variables). A file it writes is capped at ${DRIVE_TERMINAL_FILE_MAX_BYTES / 1024 / 1024}MB.
 Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a tighter path. Commands stop after ${DRIVE_TERMINAL_TIMEOUT_S}s.`;

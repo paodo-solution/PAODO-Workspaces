@@ -49,6 +49,8 @@ export interface DriveCageSpec {
   /** A string runs under `bash -c`; an argv runs as is, so the app's own programs need no shell quoting. */
   command: string | readonly string[];
   workspace?: CageWorkspaceMount;
+  /** Path, on the app's side, of the seccomp profile that keeps links off the drive (driveCageSeccomp.ts). */
+  seccompProfile: string;
 }
 
 // volume-subpath follows symlinks anywhere inside the volume, so a mounted path must have no component the
@@ -109,6 +111,9 @@ export function driveCageArgs(spec: DriveCageSpec): string[] {
     "ALL",
     "--security-opt",
     "no-new-privileges:true",
+    // Explicit, since a daemon can run unconfined (Docker Desktop does): no links, no namespaces.
+    "--security-opt",
+    `seccomp=${spec.seccompProfile}`,
     `--memory=${DRIVE_TERMINAL_MEMORY}`,
     `--memory-swap=${DRIVE_TERMINAL_MEMORY}`,
     `--cpus=${DRIVE_TERMINAL_CPUS}`,
@@ -237,6 +242,8 @@ export interface DriveSandboxOptions {
   slots: CageSlots;
   /** Whether the disk under a drive keeps its free headroom; a cage that can write is refused or killed without it. */
   hasDiskRoom: (driveId: string) => Promise<boolean>;
+  /** The seccomp profile's path, read per cage; it throws when the profile cannot be written. */
+  seccompProfile: () => string;
 }
 
 function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
@@ -328,6 +335,7 @@ export class DriveSandbox implements IDriveSandbox {
         readOnly,
         command,
         workspace,
+        seccompProfile: this.opts.seccompProfile(),
       });
     } catch (err) {
       return Promise.resolve(emptyResult("not_started", err instanceof Error ? err.message : String(err)));

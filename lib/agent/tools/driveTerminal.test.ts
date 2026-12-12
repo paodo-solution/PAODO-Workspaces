@@ -104,6 +104,23 @@ describe("formatDriveTerminalResult", () => {
     expect(pullHit).not.toContain("read-only for agents");
   });
 
+  it("says links cannot be made, and how to copy instead, whichever tool was refused", () => {
+    for (const stderr of [
+      "ln: failed to create symbolic link 's': Operation not permitted",
+      "ln: failed to create hard link 'h' => 'f': Operation not permitted",
+      "cp: cannot create symbolic link 'out/awk': Operation not permitted",
+      "tar: etc/awk: Cannot create symlink to '/usr/bin/mawk': Operation not permitted",
+      "PermissionError: [Errno 1] Operation not permitted: 'f' -> 'x'",
+    ]) {
+      const text = format(result({ code: 1, stderr: Buffer.from(`${stderr}\n`) }), false, "push");
+      expect(text).toContain("[links] drive_terminal cannot create links, anywhere");
+    }
+    const other = format(
+      result({ code: 1, stderr: Buffer.from("chmod: changing permissions of 'a': Operation not permitted\n") }),
+    );
+    expect(other).not.toContain("[links]");
+  });
+
   it("says /workspace is not mounted in explore mode, whichever error the read-only root gives", () => {
     const readOnlyRoot = format(
       result({
@@ -218,6 +235,11 @@ describe("DriveTerminalTool", () => {
     );
     expect(run).not.toHaveBeenCalled();
     expect(await tool.invoke({ drive_name: "docs", command: "cp a /workspace/", mode: "pull" })).toBe("ok");
+  });
+
+  it("mounts the drive by its own access even in push, behind the refusal", () => {
+    expect(mods.mountsFor("push", false, "ws1")).toEqual({ readOnly: true, workspace: { id: "ws1", readOnly: true } });
+    expect(mods.mountsFor("push", true, "ws1")).toEqual({ readOnly: false, workspace: { id: "ws1", readOnly: true } });
   });
 
   it("refuses an empty command", async () => {

@@ -43,12 +43,18 @@ async function started(): Promise<void> {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
-function sandbox(docker: IDockerClient, max = 4, hasDiskRoom = vi.fn(async () => true)) {
+function sandbox(
+  docker: IDockerClient,
+  max = 4,
+  hasDiskRoom = vi.fn(async () => true),
+  seccompProfile = () => "/tmp/cage-seccomp.json",
+) {
   return new DriveSandbox(docker, {
     image: "paodo-workspace",
     volume: () => "paodo_ws_workspaces",
     slots: new CageSlots(max),
     hasDiskRoom,
+    seccompProfile,
   });
 }
 
@@ -58,6 +64,7 @@ const SPEC = {
   volume: "paodo_ws_workspaces",
   driveId: "d1",
   command: "rg -l TODO | head",
+  seccompProfile: "/tmp/cage-seccomp.json",
 };
 
 describe("driveCageArgs", () => {
@@ -81,6 +88,7 @@ describe("driveCageArgs", () => {
       "--user 1000:1000",
       "--cap-drop ALL",
       "--security-opt no-new-privileges:true",
+      "--security-opt seccomp=/tmp/cage-seccomp.json",
       "--log-driver none",
       "--pull never",
       "--memory=256m",
@@ -306,6 +314,17 @@ describe("DriveSandbox.run", () => {
       workspace: { id: "ws1/x", readOnly: true },
     });
     expect(result.outcome).toBe("not_started");
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("does not start a cage without its seccomp profile", async () => {
+    const { docker } = fakeDocker();
+    const noProfile = () => {
+      throw new Error("EACCES: cannot write the seccomp profile");
+    };
+    const result = await sandbox(docker, 4, undefined, noProfile).run("d1", "ls", { readOnly: true });
+    expect(result.outcome).toBe("not_started");
+    expect(result.stderr.toString()).toContain("seccomp profile");
     expect(spawn).not.toHaveBeenCalled();
   });
 
