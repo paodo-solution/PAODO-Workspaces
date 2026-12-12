@@ -210,6 +210,21 @@ describe("tar transfers", () => {
     ).rejects.toBeInstanceOf(AppError);
   }, 5_000);
 
+  // A refused entry still being received was destroyed with no error listener, which crashed the app.
+  // Sliced so its body arrives in many writes, as a request's does.
+  it("refuses a large rejected entry without crashing the process", async () => {
+    const pack = tar.pack();
+    pack.entry({ name: "outside.bin", size: 1024 * 1024 }, Buffer.alloc(1024 * 1024, 1));
+    pack.finalize();
+    const whole = Buffer.concat(await Readable.from(pack).toArray());
+    const slices = Array.from({ length: Math.ceil(whole.length / 16_384) }, (_, i) =>
+      whole.subarray(i * 16_384, (i + 1) * 16_384),
+    );
+
+    await expect(putTransfer(DEST, ".", Readable.from(slices))).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(fs.readdirSync(DEST)).toEqual([]);
+  });
+
   // tar-stream's pack lacks readableHighWaterMark, so Readable.toWeb rejected it and every pull answered
   // INTERNAL_ERROR. Tests the route's real conversion, not just packTransfer → putTransfer.
   it("packs into a stream a Response can consume, the way the pull route serves it", async () => {
