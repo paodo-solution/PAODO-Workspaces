@@ -78,12 +78,10 @@ function looksBinary(buf: Buffer): boolean {
   return odd / chars.length > BINARY_SHARE;
 }
 
-// Docker names a missing volume-subpath in its refusal; the agent only needs to know the drive is gone.
-function notStartedMessage(driveName: string, stderr: string): string {
-  if (/no such file or directory|does not exist|not found/i.test(stderr)) {
-    return `Error: drive "${driveName}" was not found (it may just have been deleted).`;
-  }
-  return `Error: the drive sandbox could not start: ${stderr.trim() || "unknown error"}`;
+// One answer whether the drive is gone, disconnected or its cage refused: the cause is the operator's,
+// in the drive_terminal_not_started log, and Docker's text names host paths.
+function notAccessible(driveName: string): string {
+  return `Error: drive "${driveName}" is not accessible.`;
 }
 
 /** Turns a cage's result into the tool's text. Pure, so every note the agent can get is testable. */
@@ -100,7 +98,7 @@ export function formatDriveTerminalResult(
     case "aborted":
       return "[killed] Stopped by user.";
     case "not_started":
-      return notStartedMessage(driveName, stripNul(result.stderr).text);
+      return notAccessible(driveName);
     case "exited":
     case "timed_out":
     case "disk_full": {
@@ -226,7 +224,7 @@ Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a
     config?: RunnableConfig,
   ): Promise<string> {
     const resolved = resolveDriveDir(this.workspaceId, drive_name);
-    if (!resolved) return `Error: no drive named "${drive_name}" is connected to this workspace`;
+    if (!resolved) return notAccessible(drive_name);
     if (!command.trim()) return "Error: command is empty";
     const writable = isDriveWritable(resolved.drive);
     if (mode === "push" && !writable) {

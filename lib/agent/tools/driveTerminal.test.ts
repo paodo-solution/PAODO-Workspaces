@@ -172,20 +172,16 @@ describe("formatDriveTerminalResult", () => {
 
   it("turns cage failures into errors the agent can act on", () => {
     expect(format(result({ outcome: "busy", code: null }))).toMatch(/^Error: every drive sandbox stayed busy for 30s/);
-    expect(
-      format(result({ outcome: "not_started", code: 125, stderr: Buffer.from("no such file or directory") })),
-    ).toBe('Error: drive "docs" was not found (it may just have been deleted).');
-    // Docker's real refusal names a host path, which the agent must not see.
-    const missing = format(
-      result({
-        outcome: "not_started",
-        code: 127,
-        stderr: Buffer.from(
-          "docker: Error response from daemon: cannot access path /var/lib/docker/volumes/v/_data/.drives/x: no such file or directory",
-        ),
-      }),
-    );
-    expect(missing).toBe('Error: drive "docs" was not found (it may just have been deleted).');
+    // Whatever Docker says, a drive gone or an image missing: its text names host paths the agent must not see.
+    for (const stderr of [
+      "docker: Error response from daemon: cannot access path /var/lib/docker/volumes/v/_data/.drives/x: no such file or directory",
+      "docker: Error response from daemon: pull access denied for paodo-workspace, repository does not exist",
+      "docker: boom",
+    ]) {
+      expect(format(result({ outcome: "not_started", code: 125, stderr: Buffer.from(stderr) }))).toBe(
+        'Error: drive "docs" is not accessible.',
+      );
+    }
     expect(format(result({ outcome: "aborted", code: null }))).toBe("[killed] Stopped by user.");
   });
 
@@ -214,7 +210,7 @@ describe("DriveTerminalTool", () => {
       drive_name: "docs",
       command: "ls",
     });
-    expect(text).toBe('Error: no drive named "docs" is connected to this workspace');
+    expect(text).toBe('Error: drive "docs" is not accessible.');
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -281,7 +277,7 @@ describe("DriveTerminalTool", () => {
     expect(await tool.invoke({ drive_name: "docs", command: "sed -i s/a/b/ report.md" })).toBe("(no output)");
     run.mockResolvedValueOnce(result({ outcome: "not_started", code: 125, stderr: Buffer.from("docker: boom") }));
     expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/x .", mode: "push" })).toBe(
-      "Error: the drive sandbox could not start: docker: boom",
+      'Error: drive "docs" is not accessible.',
     );
   });
 
