@@ -2,9 +2,9 @@
 // drive_terminal cages. Separate from the agent-call graph; read fresh from disk so every module instance agrees.
 import path from "path";
 import fs from "fs";
-import { rm } from "fs/promises";
 import { drivesRegistryFile, driveConnectionsFile, drivesContentDir } from "../infra/paths";
 import { atomicSaveJson } from "../infra/jsonPersist";
+import { removeTree } from "../infra/archive/core";
 import { createLogger } from "../infra/logger";
 import { DriveNameError, normalizeForUniqueness, validateDriveName } from "./name";
 import { MAX_DRIVE_DESCRIPTION_LENGTH } from "./limits";
@@ -162,10 +162,11 @@ export function updateDrive(
 export async function deleteDrive(driveId: string): Promise<boolean> {
   if (!listDrives().some((d) => d.id === driveId)) return false;
 
-  await rm(driveContentDir(driveId), { recursive: true, force: true });
+  // An agent can leave folders it locked (cp of a read-only tree, chmod): removeTree gives them back first.
+  await removeTree(driveContentDir(driveId));
 
-  // Re-read, not filtered from a snapshot above: `rm` is the one yield point, and a drive created
-  // while it ran is absent from any older copy.
+  // Re-read, not filtered from a snapshot above: removing the content is the one yield point, and a drive
+  // created while it ran is absent from any older copy.
   saveConnections(
     listConnections().filter((c) => c.driveId !== driveId),
     { operation: "delete_drive", driveId },

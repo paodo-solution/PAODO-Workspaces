@@ -152,6 +152,24 @@ describe("drive deletion", () => {
     expect(store.getDrive(drive.id)).toBeUndefined();
   });
 
+  // What a cage can leave behind: a copied read-only tree (a Go module cache), and a folder set to 000.
+  it("removes content an agent locked against its owner", async () => {
+    const drive = store.createDrive("articles");
+    const dir = store.driveContentDir(drive.id);
+    fs.mkdirSync(path.join(dir, "readonly/sub"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "readonly/sub/f.txt"), "x");
+    fs.chmodSync(path.join(dir, "readonly/sub"), 0o555);
+    fs.chmodSync(path.join(dir, "readonly"), 0o555);
+    fs.mkdirSync(path.join(dir, "locked"));
+    fs.writeFileSync(path.join(dir, "locked/g.txt"), "y");
+    fs.chmodSync(path.join(dir, "locked"), 0o000);
+
+    await expect(store.deleteDrive(drive.id)).resolves.toBe(true);
+
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(store.getDrive(drive.id)).toBeUndefined();
+  });
+
   it("keeps the drive registered when content deletion fails, then permits a retry", async () => {
     const actual = await vi.importActual<typeof import("fs/promises")>("fs/promises");
     const failure = new Error("filesystem unavailable");
