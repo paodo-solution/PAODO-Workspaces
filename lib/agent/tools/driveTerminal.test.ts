@@ -98,6 +98,10 @@ describe("formatDriveTerminalResult", () => {
     ).toBe('Error: drive "docs" was not found (it may just have been deleted).');
     expect(format(result({ outcome: "aborted", code: null }))).toBe("[killed] Stopped by user.");
   });
+
+  it("shows a command's own exit 125 with its output, not as a cage failure", () => {
+    expect(format(result({ code: 125, stdout: Buffer.from("hello\n") }))).toBe("hello\n[exit code 125]");
+  });
 });
 
 describe("DriveTerminalTool", () => {

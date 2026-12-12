@@ -2,7 +2,12 @@
 // with a fake `docker run` client: output bounding, the kill on abort and timeout, the slot ceiling.
 import { EventEmitter } from "events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DRIVE_TERMINAL_KILL_AFTER_MS, DRIVE_TERMINAL_SLOT_WAIT_MS, MAX_INLINE_BYTES } from "../limits";
+import {
+  DRIVE_TERMINAL_KILL_AFTER_MS,
+  DRIVE_TERMINAL_SLOT_WAIT_MS,
+  DRIVE_TERMINAL_TIMEOUT_S,
+  MAX_INLINE_BYTES,
+} from "../limits";
 
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock("child_process", async (importOriginal) => ({
@@ -158,11 +163,26 @@ describe("DriveSandbox.run", () => {
     const { docker } = fakeDocker();
     const running = sandbox(docker).run("gone", "ls", { readOnly: true });
     await started();
-    proc.stderr.emit("data", Buffer.from("error mounting: no such file or directory"));
+    proc.stderr.emit(
+      "data",
+      Buffer.from("docker: Error response from daemon: error mounting: no such file or directory"),
+    );
     proc.emit("close", 125);
     const result = await running;
     expect(result.outcome).toBe("not_started");
     expect(result.stderr.toString()).toContain("no such file or directory");
+  });
+
+  it("keeps a command's own exit 125 as its result, output included", async () => {
+    const { docker } = fakeDocker();
+    const running = sandbox(docker).run("d1", "echo hello; exit 125", { readOnly: true });
+    await started();
+    proc.stdout.emit("data", Buffer.from("hello\n"));
+    proc.emit("close", 125);
+    const result = await running;
+    expect(result.outcome).toBe("exited");
+    expect(result.code).toBe(125);
+    expect(result.stdout.toString()).toBe("hello\n");
   });
 
   // Killing the `docker run` client alone would leave the container running.
@@ -189,12 +209,24 @@ describe("DriveSandbox.run", () => {
     expect((await running).outcome).toBe("timed_out");
   });
 
-  it("reads exit 124 as the in-cage timeout", async () => {
+  it("reads exit 124 as the in-cage timeout once it could have fired", async () => {
+    vi.useFakeTimers();
     const { docker } = fakeDocker();
     const running = sandbox(docker).run("d1", "sleep 999", { readOnly: true });
     await started();
+    vi.advanceTimersByTime(DRIVE_TERMINAL_TIMEOUT_S * 1000);
     proc.emit("close", 124);
     expect((await running).outcome).toBe("timed_out");
+  });
+
+  it("keeps a command's own early exit 124 as its result", async () => {
+    const { docker } = fakeDocker();
+    const running = sandbox(docker).run("d1", "exit 124", { readOnly: true });
+    await started();
+    proc.emit("close", 124);
+    const result = await running;
+    expect(result.outcome).toBe("exited");
+    expect(result.code).toBe(124);
   });
 
   it("answers busy when no cage frees up in time, without starting one", async () => {

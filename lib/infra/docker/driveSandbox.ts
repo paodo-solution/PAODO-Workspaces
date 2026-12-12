@@ -164,8 +164,8 @@ class StreamHead {
   }
 }
 
-// exited: the command ran to its end, whatever its code. not_started: Docker refused the cage (exit 125),
-// e.g. a drive deleted mid-call. busy: no cage freed up within the wait.
+// exited: the command ran to its end, whatever its code. not_started: Docker refused the cage (exit 125 with
+// Docker's own message), e.g. a drive deleted mid-call. busy: no cage freed up within the wait.
 export type DriveCageOutcome = "exited" | "timed_out" | "aborted" | "busy" | "not_started";
 
 export interface DriveCageResult {
@@ -195,6 +195,8 @@ function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
 }
 
 const isGone = (stderr: string) => /no such container|is not running/i.test(stderr);
+/** The `docker` client signs its own errors; a command's exit 125 carries no such prefix. */
+const isDockerRefusal = (stderr: string) => /^docker:/.test(stderr);
 
 export class DriveSandbox implements IDriveSandbox {
   constructor(
@@ -280,7 +282,7 @@ export class DriveSandbox implements IDriveSandbox {
         clearTimeout(deadline);
         clearTimeout(force);
         signal?.removeEventListener("abort", onAbort);
-        const outcome = this.outcomeOf(code, stoppedBy, Date.now() - startedAt, spawnError);
+        const outcome = this.outcomeOf(code, stoppedBy, Date.now() - startedAt, stderr.head.toString(), spawnError);
         if (outcome === "not_started") {
           log.warn(
             {
@@ -306,18 +308,19 @@ export class DriveSandbox implements IDriveSandbox {
     });
   }
 
-  // 124 is `timeout` ending the command; 137 is its SIGKILL past the grace, told apart from an
-  // out-of-memory kill by how long the cage ran. 125 is Docker refusing to start the cage.
+  // The command can exit 124, 125 or 137 itself: 124/137 mean `timeout` only once it could have fired,
+  // and 125 means Docker refused the cage only when Docker says so.
   private outcomeOf(
     code: number | null,
     stoppedBy: "timed_out" | "aborted" | null,
     elapsedMs: number,
+    stderr: string,
     spawnError?: string,
   ): DriveCageOutcome {
     if (stoppedBy) return stoppedBy;
-    if (spawnError || code === 125) return "not_started";
-    if (code === 124) return "timed_out";
-    if (code === 137 && elapsedMs >= DRIVE_TERMINAL_TIMEOUT_S * 1000) return "timed_out";
+    if (spawnError || (code === 125 && isDockerRefusal(stderr))) return "not_started";
+    const couldTimeOut = elapsedMs >= DRIVE_TERMINAL_TIMEOUT_S * 1000;
+    if ((code === 124 || code === 137) && couldTimeOut) return "timed_out";
     return "exited";
   }
 
