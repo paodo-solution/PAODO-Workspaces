@@ -196,6 +196,9 @@ function unhandled(outcome: never): never {
   throw new Error(`unhandled drive_terminal outcome: ${String(outcome)}`);
 }
 
+// Push copies and cannot touch the workspace, so the agent deletes its local copy in a separate call.
+const LOCAL_COPY_NOTE = "[local copy] Delete pushed files from your workspace with execute_command (rm).";
+
 export class DriveTerminalTool extends StructuredTool<typeof schema> {
   name = "drive_terminal";
   description = `Run a bash command on a shared drive, in a throwaway sandbox where the drive is the current directory (/drive).
@@ -203,7 +206,7 @@ Tools: ls, tree, find, rg (ripgrep), fdfind, grep, jq, head, wc, cp, python3 (st
 mode decides what else the sandbox sees:
 - explore (default): the drive alone, to look around and search. Writable drives can be changed in place.
 - pull: your workspace at /workspace, writable, and the drive read-only. Copy or extract into your workspace: cp -r reports /workspace/reports, jq '.items[] | select(.ok)' data.json > /workspace/ok.json.
-- push: your workspace at /workspace, read-only, and the drive writable (writable drives only). Copy your results in: cp -r /workspace/out results.
+- push: your workspace at /workspace, read-only, and the drive writable (writable drives only). Copy your results in: cp -r /workspace/out results, then rm them from your workspace with execute_command.
 Links cannot be created (ln, cp -s, a link inside a copied folder): copy real files, with cp -rL if needed.
 push ends with the drive's files it overwrote or deleted; cp -r --update=none keeps existing ones. cp overwrites silently in explore. Changes to a drive are immediate and final, and other agents share it.
 Every call starts fresh: no network, no installs, and nothing outside /drive and /workspace outlives the call (cd, /tmp, variables).
@@ -238,6 +241,10 @@ Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a
     if (mode !== "push" || result.outcome === "busy" || result.outcome === "not_started") return text;
     const after = before && (await snapshotDrive(resolved.dir));
     const changes = before && after ? diffDriveSnapshots(before, after) : undefined;
-    return [text, ...formatDriveChanges(resolved.drive.name, changes)].join("\n");
+    // Only after a clean push: a failed one may have copied part of the files, and their originals must stay.
+    const clean = result.outcome === "exited" && result.code === 0;
+    const wrote = !changes || changes.created > 0 || changes.overwritten.length > 0;
+    const reminder = clean && wrote ? [LOCAL_COPY_NOTE] : [];
+    return [text, ...formatDriveChanges(resolved.drive.name, changes), ...reminder].join("\n");
   }
 }
