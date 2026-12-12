@@ -56,11 +56,25 @@ describe("formatDriveTerminalResult", () => {
     expect(text).toContain("rg -l");
   });
 
-  // A grep that hit a binary file still returns its matches.
-  it("drops null bytes instead of refusing the output", () => {
-    const text = format(result({ stdout: Buffer.from([0x61, 0x00, 0x62, 0x00]) }));
-    expect(text).toContain("ab");
-    expect(text).toContain("[2 null bytes removed: binary content.");
+  it("replaces binary output whole with its size", () => {
+    const pdfLike = Buffer.concat([
+      Buffer.from("%PDF-1.7\n"),
+      Buffer.from(Array.from({ length: 30_000 }, (_, i) => (i * 7919) % 256)),
+    ]);
+    const text = format(result({ stdout: pdfLike, stdoutBytes: 200_000, stderr: Buffer.from("warn\n") }));
+    expect(text).toBe("[binary output not shown (195.3KB)]\n[stderr]: warn");
+  });
+
+  // find -print0 and the like: a few NULs in text are dropped, the text is kept.
+  it("keeps mostly-text output, dropping its null bytes", () => {
+    const text = format(result({ stdout: Buffer.from("docs/a.md\0docs/b.md\0") }));
+    expect(text).toBe("docs/a.mddocs/b.md\n[2 null bytes removed]");
+  });
+
+  it("does not take accented or non-Latin text for binary", () => {
+    const text = format(result({ stdout: Buffer.from("Relevé été — 東京 ✓\n".repeat(200)) }));
+    expect(text).toContain("Relevé été — 東京 ✓");
+    expect(text).not.toContain("binary");
   });
 
   it("explains a refused write on a read-only drive", () => {

@@ -21,7 +21,7 @@ const schema = z.object({
 
 const NARROW_IT = "Narrow it with head, rg -l or a tighter path; to work on a whole file, copy it with drive_download.";
 
-/** Drops NUL bytes rather than refusing the output, so a grep that hit a binary file still returns its matches. */
+/** Drops the few NUL bytes of mostly-text output (find -print0) rather than refusing it. */
 function stripNul(buf: Buffer): { text: string; removed: number } {
   const parts: Buffer[] = [];
   let removed = 0;
@@ -33,6 +33,21 @@ function stripNul(buf: Buffer): { text: string; removed: number } {
   }
   parts.push(buf.subarray(start));
   return { text: Buffer.concat(parts).toString("utf8"), removed };
+}
+
+// Bytes sampled, and the share of them that must be control or invalid UTF-8, for output to count as binary.
+const BINARY_SAMPLE_BYTES = 8_000;
+const BINARY_SHARE = 0.3;
+
+/** A share rather than any NUL, so mostly-text output with a few NULs (find -print0) still reads as text. */
+function looksBinary(buf: Buffer): boolean {
+  const chars = [...buf.subarray(0, BINARY_SAMPLE_BYTES).toString("utf8")];
+  if (!chars.length) return false;
+  const odd = chars.filter((ch) => {
+    const code = ch.codePointAt(0)!;
+    return code === 0xfffd || (code < 32 && code !== 9 && code !== 10 && code !== 13);
+  }).length;
+  return odd / chars.length > BINARY_SHARE;
 }
 
 // Docker names a missing volume-subpath in its refusal; the agent only needs to know the drive is gone.
@@ -52,17 +67,20 @@ export function formatDriveTerminalResult(result: DriveCageResult, driveName: st
   const stderrRaw = stripNul(result.stderr).text;
   if (result.outcome === "not_started") return notStartedMessage(driveName, stderrRaw);
 
-  const out = stripNul(result.stdout);
   const lines: string[] = [];
-  if (out.text) lines.push(out.text.replace(/\n$/, ""));
-  if (result.stdoutBytes > result.stdout.length) {
-    lines.push(
-      `[output truncated: showing the first ${formatOutputBytes(result.stdout.length)} of ` +
-        `${formatOutputBytes(result.stdoutBytes)}. ${NARROW_IT}]`,
-    );
-  }
-  if (out.removed > 0) {
-    lines.push(`[${out.removed} null bytes removed: binary content. Use drive_download to work on a binary file.]`);
+  // Binary output is dropped whole: it is noise in the agent's context, and it knows what to do instead.
+  if (looksBinary(result.stdout)) {
+    lines.push(`[binary output not shown (${formatOutputBytes(result.stdoutBytes)})]`);
+  } else {
+    const out = stripNul(result.stdout);
+    if (out.text) lines.push(out.text.replace(/\n$/, ""));
+    if (result.stdoutBytes > result.stdout.length) {
+      lines.push(
+        `[output truncated: showing the first ${formatOutputBytes(result.stdout.length)} of ` +
+          `${formatOutputBytes(result.stdoutBytes)}. ${NARROW_IT}]`,
+      );
+    }
+    if (out.removed > 0) lines.push(`[${out.removed} null bytes removed]`);
   }
   if (result.stderrBytes > 0) {
     const cut =
