@@ -115,7 +115,7 @@ The agent runs a ReAct loop with the following tools:
 - **System** — `execute_command` · `stop_task` · `apt_install` · `http_get`
 - **Session** — `todo_write` · `compact_context` · `workspace_history` · `workspace_restore`
 - **Agent graph** — `list_agents` · `call_agent`
-- **Shared drives** — `drive_ls` · `drive_read` · `drive_download` · `drive_upload` · `drive_delete`
+- **Shared drives** — `drive_terminal` · `drive_download` · `drive_upload` (writable drives only)
 
 ## Agent graph
 

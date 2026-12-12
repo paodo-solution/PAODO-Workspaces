@@ -37,6 +37,7 @@ gateway separate. Remaining threats:
 - Docker socket proxy (Tecnativa) — app accesses Docker through a restricted proxy, not the raw socket; only `CONTAINERS`, `IMAGES`, `NETWORKS`, `BUILD`, `INFO` and `EXEC` are enabled, with `POST` for write methods
 - `cap_drop: ALL` + `no-new-privileges:true` on the app container
 - `no-new-privileges:true` on every workspace container — setuid/setgid binaries cannot escalate privileges
+- Shared drives are read-only for agents unless the drive is marked writable; the UI, API and CLI always write. `drive_terminal` runs each command in a throwaway container with only that drive mounted at `/drive` (`readonly` on the mount, so the kernel enforces it, not the app), `--network none`, a read-only root, uid 1000, no capabilities and `no-new-privileges`. The workspace and the agent's home are not mounted
 
 **Container limits**
 
@@ -44,6 +45,7 @@ gateway separate. Remaining threats:
 - Memory/CPU caps per workspace container (`CONTAINER_MEMORY`, `CONTAINER_CPUS`)
 - Process/thread cap per workspace container (`CONTAINER_PIDS_LIMIT`, default 512) — a fork bomb exhausts only its own container, never the host's PIDs
 - `pids_limit` on the app and credential-proxy containers as well
+- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 60s per command, then killed by name (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
 - Containers auto-stop after a 2 min idle window once no run is active and no background task is live
 
 **Execution capacity**
@@ -99,13 +101,11 @@ Neither miss was visible from any one file.
 - Live console sockets: 2MB buffered, 30s pinned (`wsHub.ts`) — `ws.send()` never blocks, so a tab
   that stopped reading queues its bytes in the app's heap, once per tab; past the ceiling messages
   are dropped (and reported to that tab) rather than queued
-- Drive reads (`drive_read`): the same 400KB, since it is the same act — bytes into the context.
-  Refused rather than truncated: the tool has no `offset`/`limit` to resume from, so the way through
-  is `drive_download` followed by a paged `file_read`
+- Drive commands (`drive_terminal`): 30KB of stdout and 2KB of stderr held, the rest counted and
+  reported, so `cat` on a large file costs the app nothing. The command runs in its own container, not
+  in the app, and Docker's log driver is off so its output never lands in the daemon's log either
 - Drive transfers (`drive_download`, `drive_upload`): 100MB per file. Judged by peak, not file size —
   a download holds the bytes, their base64 copy, and the runner's copy of that at once, ~3.7× (~370MB)
-- Drive listings (`drive_ls`): 1,000 entries, streamed with `opendir` so the ceiling bounds the
-  directory scan and not merely the text it prints
 - Every one of these reports when it cut something. A silently truncated result is the failure mode
   these ceilings introduce, and it is the one that makes an agent act on a false picture
 
