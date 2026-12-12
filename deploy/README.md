@@ -22,6 +22,7 @@ then restrict inbound access:
 ```bash
 git clone https://github.com/paodo-solution/PAODO-Workspaces.git
 cd PAODO-Workspaces
+git checkout v0.3.0   # the latest release
 cp .env.example .env
 chmod 600 .env
 nano .env
@@ -29,6 +30,7 @@ nano .env
 
 Set:
 
+- `PAODO_VERSION` to that release, without the `v` (`0.3.0`);
 - `PAODO_AUTH_MODE` to `basic` or `iap`, and the variables that mode requires;
 - `PAODO_TRUSTED_HOSTS` to the UI's domain (comma-separated if several);
 - `MAX_CONCURRENT_AGENT_RUNS` to the instance-wide emergency ceiling (start with `10`);
@@ -75,11 +77,10 @@ profile at a time, and use the resulting host metrics and events to find a safe 
 ## 3. Start PAODO
 
 ```bash
-docker compose up --build -d
+docker compose pull
+docker compose up -d --no-build
 docker compose ps
 ```
-
-This builds from your checkout. To run a release's prebuilt images instead, see [From a release](#from-a-release).
 
 The app listens on `127.0.0.1:3000` by default. Keep that port private.
 
@@ -185,56 +186,19 @@ remote address, so the block lands on you, not on the gateway.
 
 ## Update
 
-A server runs either a release's prebuilt images or images built from its checkout. `PAODO_VERSION`
-in `.env` decides which.
-
-### From a release
-
-Check out the release's tag, so the compose files match its images, and set its version:
-
 ```bash
 git fetch --tags
-git checkout v0.3.0
-# in .env: PAODO_VERSION=0.3.0
-
-# Without the optional gateway:
+git checkout v0.3.1   # the new release
+# in .env: PAODO_VERSION=0.3.1
 docker compose pull
 docker compose up -d --no-build
-
-# With the optional gateway:
-docker compose -f docker-compose.yml -f docker-compose.workspace-api.yml pull
-docker compose -f docker-compose.yml -f docker-compose.workspace-api.yml up -d --no-build
 ```
 
-Keep `PAODO_VERSION` in `.env`: without it, the next `up` builds from source. Never pass `--build`
-while it is set, or a local build takes the release's name. To roll back, do the same with the
-previous tag, unless a schema migration ran (see below).
-
-### From source
-
-Leave `PAODO_VERSION` out of `.env`:
-
-```bash
-git pull
-
-# Without the optional gateway:
-docker compose up --build -d
-
-# With the optional gateway:
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.workspace-api.yml \
-  up --build -d
-```
-
-Always rebuild both `app` and `credproxy`: they now use separate images, and either side can change
-the credential-injection contract. A scoped rebuild can leave the other side on stale code and
-silently break per-workspace secret injection.
-
-### Either way
+With the optional gateway, pass `-f docker-compose.yml -f docker-compose.workspace-api.yml` to both
+`docker compose` commands. To roll back, do the same with the previous release.
 
 A change to `deploy/caddy/Caddyfile` alone needs no rebuild and no recreate — the directory is
-mounted, so the container reads whatever the pull left there:
+mounted, so the container reads whatever the checkout left there:
 
 ```bash
 docker compose \
@@ -252,6 +216,9 @@ gateway up — the safe failure, but a quiet one, so success is worth proving ra
 
 Schema migrations run automatically at startup and cannot be reversed: once they
 apply, the previous release refuses to start against the migrated database.
+
+To run unreleased code instead, leave `PAODO_VERSION` out of `.env`, check out the branch or commit,
+and add `--build` to `up`. Never use `--build` while `PAODO_VERSION` is set.
 
 ## Logs
 
