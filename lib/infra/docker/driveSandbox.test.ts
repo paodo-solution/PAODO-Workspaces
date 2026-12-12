@@ -3,6 +3,7 @@
 import { EventEmitter } from "events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DRIVE_TERMINAL_DISK_POLL_MS,
   DRIVE_TERMINAL_KILL_AFTER_MS,
   DRIVE_TERMINAL_SLOT_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
@@ -37,11 +38,12 @@ async function started(): Promise<void> {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
-function sandbox(docker: IDockerClient, max = 4) {
+function sandbox(docker: IDockerClient, max = 4, hasDiskRoom = vi.fn(async () => true)) {
   return new DriveSandbox(docker, {
     image: "paodo-workspace",
     volume: () => "paodo_ws_workspaces",
     slots: new CageSlots(max),
+    hasDiskRoom,
   });
 }
 
@@ -80,6 +82,7 @@ describe("driveCageArgs", () => {
       "--memory-swap=256m",
       "--cpus=0.5",
       "--pids-limit=128",
+      "--ulimit fsize=104857600",
       "--tmpfs /tmp:rw,nosuid,nodev,size=64m",
       "-e BASH_ENV=",
       "-e HOME=/tmp",
@@ -207,6 +210,51 @@ describe("DriveSandbox.run", () => {
     expect(cmd).toHaveBeenCalledWith("kill", expect.stringMatching(/^paodo-drive-/));
     proc.emit("close", 137);
     expect((await running).outcome).toBe("timed_out");
+  });
+
+  it("refuses a writable drive's command when the disk has lost its headroom, without starting a cage", async () => {
+    const { docker } = fakeDocker();
+    const result = await sandbox(
+      docker,
+      4,
+      vi.fn(async () => false),
+    ).run("d1", "touch a", { readOnly: false });
+    expect(result.outcome).toBe("disk_full");
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("does not check the disk for a read-only drive", async () => {
+    const { docker } = fakeDocker();
+    const hasDiskRoom = vi.fn(async () => false);
+    const running = sandbox(docker, 4, hasDiskRoom).run("d1", "ls", { readOnly: true });
+    await started();
+    proc.emit("close", 0);
+    expect((await running).outcome).toBe("exited");
+    expect(hasDiskRoom).not.toHaveBeenCalled();
+  });
+
+  it("kills a writable drive's cage once the disk loses its headroom mid-run", async () => {
+    vi.useFakeTimers();
+    const { docker, cmd } = fakeDocker();
+    const hasDiskRoom = vi.fn(async () => true);
+    const running = sandbox(docker, 4, hasDiskRoom).run("d1", "yes > x", { readOnly: false });
+    await started();
+    hasDiskRoom.mockResolvedValue(false);
+    await vi.advanceTimersByTimeAsync(DRIVE_TERMINAL_DISK_POLL_MS);
+    expect(cmd).toHaveBeenCalledWith("kill", expect.stringMatching(/^paodo-drive-/));
+    proc.emit("close", 137);
+    expect((await running).outcome).toBe("disk_full");
+  });
+
+  it("lets the command run when the disk check itself fails", async () => {
+    const { docker } = fakeDocker();
+    const hasDiskRoom = vi.fn(async () => {
+      throw new Error("ENOENT");
+    });
+    const running = sandbox(docker, 4, hasDiskRoom).run("d1", "ls", { readOnly: false });
+    await started();
+    proc.emit("close", 0);
+    expect((await running).outcome).toBe("exited");
   });
 
   it("reads exit 124 as the in-cage timeout once it could have fired", async () => {

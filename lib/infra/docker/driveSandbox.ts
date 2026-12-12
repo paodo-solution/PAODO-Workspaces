@@ -7,6 +7,8 @@ import type { IDockerClient } from "./dockerClient";
 import { driveContentSubpath } from "../paths";
 import {
   DRIVE_TERMINAL_CPUS,
+  DRIVE_TERMINAL_DISK_POLL_MS,
+  DRIVE_TERMINAL_FILE_MAX_BYTES,
   DRIVE_TERMINAL_KILL_AFTER_MS,
   DRIVE_TERMINAL_MEMORY,
   DRIVE_TERMINAL_PIDS,
@@ -73,6 +75,8 @@ export function driveCageArgs(spec: DriveCageSpec): string[] {
     `--memory-swap=${DRIVE_TERMINAL_MEMORY}`,
     `--cpus=${DRIVE_TERMINAL_CPUS}`,
     `--pids-limit=${DRIVE_TERMINAL_PIDS}`,
+    "--ulimit",
+    `fsize=${DRIVE_TERMINAL_FILE_MAX_BYTES}`,
     // An empty BASH_ENV skips the workspace profile, which would double the start time.
     "-e",
     "BASH_ENV=",
@@ -165,8 +169,8 @@ class StreamHead {
 }
 
 // exited: the command ran to its end, whatever its code. not_started: Docker refused the cage (exit 125 with
-// Docker's own message), e.g. a drive deleted mid-call. busy: no cage freed up within the wait.
-export type DriveCageOutcome = "exited" | "timed_out" | "aborted" | "busy" | "not_started";
+// its own message). busy: no cage freed up in time. disk_full: the disk lost its headroom (hasDiskRoom).
+export type DriveCageOutcome = "exited" | "timed_out" | "aborted" | "busy" | "not_started" | "disk_full";
 
 export interface DriveCageResult {
   outcome: DriveCageOutcome;
@@ -187,6 +191,8 @@ export interface DriveSandboxOptions {
   /** Read per call: the volume accessor throws when unconfigured, which only a test can see. */
   volume: () => string;
   slots: CageSlots;
+  /** Whether the disk under a drive keeps its free headroom; a writable drive's cage is refused or killed without it. */
+  hasDiskRoom: (driveId: string) => Promise<boolean>;
 }
 
 function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
@@ -197,6 +203,8 @@ function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
 const isGone = (stderr: string) => /no such container|is not running/i.test(stderr);
 /** The `docker` client signs its own errors; a command's exit 125 carries no such prefix. */
 const isDockerRefusal = (stderr: string) => /^docker:/.test(stderr);
+
+type StopReason = "timed_out" | "aborted" | "disk_full";
 
 export class DriveSandbox implements IDriveSandbox {
   constructor(
@@ -209,6 +217,10 @@ export class DriveSandbox implements IDriveSandbox {
     command: string,
     { readOnly, signal }: { readOnly: boolean; signal?: AbortSignal },
   ): Promise<DriveCageResult> {
+    if (!readOnly && !(await this.diskRoom(driveId))) {
+      log.warn({ event: "drive_terminal_disk_full", outcome: "command_not_started", driveId }, "low disk space");
+      return emptyResult("disk_full");
+    }
     if (!(await this.opts.slots.acquire(DRIVE_TERMINAL_SLOT_WAIT_MS, signal))) {
       if (signal?.aborted) return emptyResult("aborted");
       log.warn(
@@ -221,6 +233,17 @@ export class DriveSandbox implements IDriveSandbox {
       return await this.runCage(driveId, command, readOnly, signal);
     } finally {
       this.opts.slots.release();
+    }
+  }
+
+  // A failed check lets the command run: a missing drive is Docker's to report, and a flaky statfs must
+  // not block every writable drive.
+  private async diskRoom(driveId: string): Promise<boolean> {
+    try {
+      return await this.opts.hasDiskRoom(driveId);
+    } catch (err) {
+      log.warn({ event: "drive_terminal_disk_check_failed", driveId, err }, "disk-space check failed");
+      return true;
     }
   }
 
@@ -251,11 +274,11 @@ export class DriveSandbox implements IDriveSandbox {
       proc.stdout?.on("error", () => {});
       proc.stderr?.on("error", () => {});
 
-      let stoppedBy: "timed_out" | "aborted" | null = null;
+      let stoppedBy: StopReason | null = null;
       let force: ReturnType<typeof setTimeout> | undefined;
       // Killing the client alone would leave the container running. A cage not created yet when this
       // lands is still bounded: its own `timeout` ends it and --rm removes it.
-      const stop = (reason: "timed_out" | "aborted") => {
+      const stop = (reason: StopReason) => {
         if (stoppedBy) return;
         stoppedBy = reason;
         void this.docker.cmd("kill", name).then((r) => {
@@ -274,6 +297,19 @@ export class DriveSandbox implements IDriveSandbox {
       deadline.unref?.();
       if (signal?.aborted) onAbort();
       else signal?.addEventListener("abort", onAbort, { once: true });
+      // Mid-run counterpart of the check in run(): a writable drive can fill the disk while the command runs.
+      let checking = false;
+      const diskWatch = readOnly
+        ? undefined
+        : setInterval(() => {
+            if (checking) return;
+            checking = true;
+            void this.diskRoom(driveId).then((ok) => {
+              checking = false;
+              if (!ok && !settled) stop("disk_full");
+            });
+          }, DRIVE_TERMINAL_DISK_POLL_MS);
+      diskWatch?.unref?.();
 
       let settled = false;
       const finish = (code: number | null, spawnError?: string) => {
@@ -281,6 +317,7 @@ export class DriveSandbox implements IDriveSandbox {
         settled = true;
         clearTimeout(deadline);
         clearTimeout(force);
+        clearInterval(diskWatch);
         signal?.removeEventListener("abort", onAbort);
         const outcome = this.outcomeOf(code, stoppedBy, Date.now() - startedAt, stderr.head.toString(), spawnError);
         if (outcome === "not_started") {
@@ -312,7 +349,7 @@ export class DriveSandbox implements IDriveSandbox {
   // and 125 means Docker refused the cage only when Docker says so.
   private outcomeOf(
     code: number | null,
-    stoppedBy: "timed_out" | "aborted" | null,
+    stoppedBy: StopReason | null,
     elapsedMs: number,
     stderr: string,
     spawnError?: string,

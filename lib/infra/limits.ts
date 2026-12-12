@@ -96,6 +96,10 @@ export const DRIVE_TERMINAL_TERM_GRACE_S = 5;
 export const DRIVE_TERMINAL_KILL_AFTER_MS = (DRIVE_TERMINAL_TIMEOUT_S + DRIVE_TERMINAL_TERM_GRACE_S + 10) * 1000;
 /** How long a call waits for a free cage before failing; what an agent turn tolerates, not a host figure. */
 export const DRIVE_TERMINAL_SLOT_WAIT_MS = 30_000;
+/** Largest file a command can write, cut by the kernel (RLIMIT_FSIZE); the same ceiling as drive_upload. */
+export const DRIVE_TERMINAL_FILE_MAX_BYTES = MAX_DRIVE_TRANSFER_BYTES;
+/** How often a cage on a writable drive checks the disk still keeps RESERVED_FREE_BYTES free. */
+export const DRIVE_TERMINAL_DISK_POLL_MS = 1_000;
 
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----
 

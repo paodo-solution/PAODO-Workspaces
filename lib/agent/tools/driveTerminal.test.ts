@@ -99,6 +99,16 @@ describe("formatDriveTerminalResult", () => {
     expect(format(result({ outcome: "aborted", code: null }))).toBe("[killed] Stopped by user.");
   });
 
+  it("says why a file was cut and why a writable drive's command was stopped", () => {
+    const cut = format(
+      result({ code: 153, stderr: Buffer.from("bash: line 1: 9 File size limit exceeded yes > x\n") }),
+    );
+    expect(cut).toContain("[limit] A file written by drive_terminal is cut at 100.0MB.");
+    expect(format(result({ outcome: "disk_full", code: null }), false)).toBe(
+      "[disk full] Under 1.0GB free on the server: commands on writable drives are stopped. Ask the user to free up space.",
+    );
+  });
+
   it("shows a command's own exit 125 with its output, not as a cage failure", () => {
     expect(format(result({ code: 125, stdout: Buffer.from("hello\n") }))).toBe("hello\n[exit code 125]");
   });

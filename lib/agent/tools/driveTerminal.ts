@@ -6,7 +6,9 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import { z } from "zod";
 import { isDriveWritable, resolveDriveDir } from "@/lib/drives/store";
 import type { DriveCageResult, IDriveSandbox } from "@/lib/infra/docker/driveSandbox";
+import { RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import {
+  DRIVE_TERMINAL_FILE_MAX_BYTES,
   DRIVE_TERMINAL_MEMORY,
   DRIVE_TERMINAL_SLOT_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
@@ -89,8 +91,18 @@ export function formatDriveTerminalResult(result: DriveCageResult, driveName: st
     if (readOnly && /read-only file system/i.test(stderrRaw)) {
       lines.push(`[read-only] Drive "${driveName}" is read-only for agents: no command can change it.`);
     }
+    if (/file size limit exceeded/i.test(stderrRaw)) {
+      lines.push(
+        `[limit] A file written by drive_terminal is cut at ${formatOutputBytes(DRIVE_TERMINAL_FILE_MAX_BYTES)}.`,
+      );
+    }
   }
-  if (result.outcome === "timed_out") {
+  if (result.outcome === "disk_full") {
+    lines.push(
+      `[disk full] Under ${formatOutputBytes(RESERVED_FREE_BYTES)} free on the server: commands on writable drives ` +
+        "are stopped. Ask the user to free up space.",
+    );
+  } else if (result.outcome === "timed_out") {
     lines.push(`[killed] Command stopped after ${DRIVE_TERMINAL_TIMEOUT_S}s. ${NARROW_IT}`);
   } else if (result.code === 137) {
     lines.push(`[killed] Most likely out of memory (the sandbox has ${DRIVE_TERMINAL_MEMORY}). ${NARROW_IT}`);
@@ -105,7 +117,7 @@ export class DriveTerminalTool extends StructuredTool<typeof schema> {
   description = `Run a bash command on a shared drive, in a throwaway sandbox where the drive is the current directory (/drive).
 Use it to explore and search a drive: ls, tree, find, rg (ripgrep), fdfind, grep, jq, head, wc, python3 (standard library only).
 Every call starts fresh: no network, no installs, your workspace is not mounted, and nothing outside /drive outlives the call (cd, /tmp, variables).
-Read-only drives refuse any change; on a writable drive, changes (mv, rm, sed -i) are immediate and final.
+Read-only drives refuse any change; on a writable drive, changes (mv, rm, sed -i) are immediate and final, and a file it writes is capped at ${DRIVE_TERMINAL_FILE_MAX_BYTES / 1024 / 1024}MB.
 Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a tighter path. Commands stop after ${DRIVE_TERMINAL_TIMEOUT_S}s.
 To work on a file in your workspace, copy it there with drive_download.`;
   schema = schema;
