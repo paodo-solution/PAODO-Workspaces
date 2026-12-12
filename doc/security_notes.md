@@ -45,7 +45,7 @@ gateway separate. Remaining threats:
 - Memory/CPU caps per workspace container (`CONTAINER_MEMORY`, `CONTAINER_CPUS`)
 - Process/thread cap per workspace container (`CONTAINER_PIDS_LIMIT`, default 512) — a fork bomb exhausts only its own container, never the host's PIDs
 - `pids_limit` on the app and credential-proxy containers as well
-- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp` (a command that fills it is told so, not that the disk is full), 60s per command, then killed by name; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
+- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp` (a command that fills it is told so, not that the disk is full), 60s per command; a call stopped or overdue kills its `docker run` client at once, so a cage Docker has not started never starts, then removes the cage by name before its slot is freed; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
 - Containers auto-stop after a 2 min idle window once no run is active and no background task is live
 
 **Execution capacity**

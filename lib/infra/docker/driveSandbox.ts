@@ -30,8 +30,6 @@ const CAGE_PREFIX = "paodo-drive-";
 // The image's PATH puts pyenv shims first, and its own /home/dev is visible since no home is mounted:
 // the system PATH makes python3 the Debian one, standard library only, and starts it faster.
 const SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-/** How long the `docker run` client gets to exit on its own once its cage was killed. */
-const CLIENT_EXIT_GRACE_MS = 2_000;
 
 /** The workspace's own tree, mounted beside the drive for a transfer. */
 export interface CageWorkspaceMount {
@@ -250,7 +248,8 @@ function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
   return { outcome, code: null, stdout: Buffer.alloc(0), stdoutBytes: 0, stderr: err, stderrBytes: err.length };
 }
 
-const isGone = (stderr: string) => /no such container|is not running/i.test(stderr);
+// `rm -f` of a cage already removed, or that --rm is removing as it exits.
+const isGone = (stderr: string) => /no such container|already in progress/i.test(stderr);
 // Docker exits 125, or 126/127 when the drive's folder is missing or unreadable, and signs the error
 // `docker:`; a command's own 125-127 (bash: …: command not found) carries no such prefix.
 const DOCKER_REFUSAL_CODES = new Set([125, 126, 127]);
@@ -359,22 +358,12 @@ export class DriveSandbox implements IDriveSandbox {
       // Each stop trigger leaves its cleanup here; finish runs them all once the client has exited.
       const cleanups: Array<() => void> = [];
       let stoppedBy: StopReason | null = null;
-      // Killing the client alone would leave the container running. A cage not created yet when this
-      // lands is still bounded: its own `timeout` ends it and --rm removes it.
+      // The client, which alone creates then starts the cage, dies at once: a cage not started yet never
+      // will be, and finish removes whatever Docker did make, running or not.
       const stop = (reason: StopReason) => {
         if (stoppedBy) return;
         stoppedBy = reason;
-        void this.docker.cmd("kill", name).then((r) => {
-          if (r.code !== 0 && !isGone(r.stderr)) {
-            log.warn(
-              { event: "drive_terminal_kill_failed", driveId, cage: name, stderr: r.stderr },
-              "cage kill failed",
-            );
-          }
-        });
-        const force = setTimeout(() => proc.kill("SIGKILL"), CLIENT_EXIT_GRACE_MS);
-        force.unref?.();
-        cleanups.push(() => clearTimeout(force));
+        proc.kill("SIGKILL");
       };
 
       const deadline = setTimeout(() => stop("timed_out"), DRIVE_TERMINAL_KILL_AFTER_MS);
@@ -420,18 +409,29 @@ export class DriveSandbox implements IDriveSandbox {
             "docker refused the drive_terminal cage",
           );
         }
-        resolve({
+        const result: DriveCageResult = {
           outcome,
           code,
           stdout: stdout.head,
           stdoutBytes: stdout.total,
           stderr: spawnError ? Buffer.from(spawnError) : stderr.head,
           stderrBytes: spawnError ? Buffer.byteLength(spawnError) : stderr.total,
-        });
+        };
+        // A stopped call keeps its slot until its cage is gone, so it can never run beyond the ceiling.
+        if (stoppedBy) void this.removeCage(name, driveId).then(() => resolve(result));
+        else resolve(result);
       };
       proc.on("close", (code) => finish(code));
       proc.on("error", (err) => finish(null, err.message));
     });
+  }
+
+  /** `rm -f` kills a running cage and removes a created one; it never rejects. */
+  private async removeCage(name: string, driveId: string): Promise<void> {
+    const r = await this.docker.cmd("rm", "-f", name).catch((err: Error) => ({ code: 1, stderr: err.message }));
+    if (r.code !== 0 && !isGone(r.stderr)) {
+      log.warn({ event: "drive_terminal_remove_failed", driveId, cage: name, stderr: r.stderr }, "cage removal failed");
+    }
   }
 
   // Boot-time: a cage outlives the app only if the app died mid-call. Scoped to this deployment's

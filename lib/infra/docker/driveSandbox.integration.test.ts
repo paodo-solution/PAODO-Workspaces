@@ -129,4 +129,18 @@ describe.skipIf(!dockerAvailable())("drive_terminal cage, real Docker", () => {
     expect(err).toMatch(/read-only file system/i);
     expect(onVolume("ls /v/.drives/d1 | grep -c data.json")).toBe("1");
   });
+
+  // Stopped while `docker run` is still creating the cage, when no container exists yet to kill by name.
+  it("never runs a command stopped before its cage started, and leaves no cage behind", async () => {
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 0);
+    const result = await sandbox.run("d1", "sleep 2; touch stopped.md", { ...explore, signal: ctrl.signal });
+    expect(result.outcome).toBe("aborted");
+    const cages = execFileSync("docker", ["ps", "-aq", "--filter", `label=com.paodo.volume=${VOLUME}`], {
+      encoding: "utf8",
+    });
+    expect(cages.trim()).toBe("");
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(onVolume("ls /v/.drives/d1 | grep -c stopped.md || true")).toBe("0");
+  }, 15_000);
 });

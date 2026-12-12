@@ -1,5 +1,5 @@
 // The cage's security rests on its docker flags, so the argv is pinned flag by flag. The runner is driven
-// with a fake `docker run` client: output bounding, the kill on abort and timeout, the slot ceiling.
+// with a fake `docker run` client: output bounding, the stop on abort and timeout, the slot ceiling.
 import { EventEmitter } from "events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -248,27 +248,59 @@ describe("DriveSandbox.run", () => {
   });
 
   // Killing the `docker run` client alone would leave the container running.
-  it("kills the cage itself when the call is aborted", async () => {
-    const { docker, cmd } = fakeDocker();
+  // Docker may not have created the cage yet when the stop lands: the client dies before it can start it,
+  // and rm -f takes whatever exists by then, while the slot stays held.
+  it("stops an aborted call's client at once, and frees its slot only once the cage is removed", async () => {
+    let removed = () => {};
+    const cmd = vi.fn(
+      () =>
+        new Promise<{ stdout: string; stderr: string; code: number }>((resolve) => {
+          removed = () => resolve({ stdout: "", stderr: "Error response from daemon: No such container", code: 1 });
+        }),
+    );
+    const { docker } = fakeDocker(cmd);
+    const slots = new CageSlots(1);
+    const box = new DriveSandbox(docker, {
+      image: "paodo-workspace",
+      volume: () => "paodo_ws_workspaces",
+      slots,
+      hasDiskRoom: vi.fn(async () => true),
+      seccompProfile: () => "/tmp/cage-seccomp.json",
+    });
     const ctrl = new AbortController();
-    const running = sandbox(docker).run("d1", "sleep 30", { readOnly: true, signal: ctrl.signal });
+    const running = box.run("d1", "rm -rf old", { readOnly: true, signal: ctrl.signal });
     await started();
     ctrl.abort();
+    expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
+    proc.emit("close", null);
     const name = spawn.mock.calls[0][1][spawn.mock.calls[0][1].indexOf("--name") + 1];
-    expect(cmd).toHaveBeenCalledWith("kill", name);
-    proc.emit("close", 137);
+    expect(cmd).toHaveBeenCalledWith("rm", "-f", name);
+    expect(slots.inUse).toBe(1);
+    removed();
     expect((await running).outcome).toBe("aborted");
+    expect(slots.inUse).toBe(0);
   });
 
-  it("kills the cage when it outlives its timeout", async () => {
+  it("stops and removes the cage when it outlives its timeout", async () => {
     vi.useFakeTimers();
     const { docker, cmd } = fakeDocker();
     const running = sandbox(docker).run("d1", "sleep 999", { readOnly: true });
     await started();
     vi.advanceTimersByTime(DRIVE_TERMINAL_KILL_AFTER_MS);
-    expect(cmd).toHaveBeenCalledWith("kill", expect.stringMatching(/^paodo-drive-/));
-    proc.emit("close", 137);
+    expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
+    proc.emit("close", null);
+    expect(cmd).toHaveBeenCalledWith("rm", "-f", expect.stringMatching(/^paodo-drive-/));
     expect((await running).outcome).toBe("timed_out");
+  });
+
+  it("removes nothing once a cage has ended on its own", async () => {
+    const { docker, cmd } = fakeDocker();
+    const running = sandbox(docker).run("d1", "ls", { readOnly: true });
+    await started();
+    proc.emit("close", 0);
+    expect((await running).outcome).toBe("exited");
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(cmd).not.toHaveBeenCalled();
   });
 
   it("refuses a writable drive's command when the disk has lost its headroom, without starting a cage", async () => {
@@ -292,7 +324,7 @@ describe("DriveSandbox.run", () => {
     expect(hasDiskRoom).not.toHaveBeenCalled();
   });
 
-  it("kills a writable drive's cage once the disk loses its headroom mid-run", async () => {
+  it("stops a writable drive's cage once the disk loses its headroom mid-run", async () => {
     vi.useFakeTimers();
     const { docker, cmd } = fakeDocker();
     const hasDiskRoom = vi.fn(async () => true);
@@ -300,8 +332,9 @@ describe("DriveSandbox.run", () => {
     await started();
     hasDiskRoom.mockResolvedValue(false);
     await vi.advanceTimersByTimeAsync(DRIVE_TERMINAL_DISK_POLL_MS);
-    expect(cmd).toHaveBeenCalledWith("kill", expect.stringMatching(/^paodo-drive-/));
-    proc.emit("close", 137);
+    expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
+    proc.emit("close", null);
+    expect(cmd).toHaveBeenCalledWith("rm", "-f", expect.stringMatching(/^paodo-drive-/));
     expect((await running).outcome).toBe("disk_full");
   });
 
