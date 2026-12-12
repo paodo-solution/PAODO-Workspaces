@@ -1,9 +1,8 @@
 // What a push changed on a drive: the app lists the drive before and after the cage and compares. It never
 // reads a file or follows a link, and the cage cannot fake a change time (cp -p and touch set mtime only).
 import { execFile, spawn } from "child_process";
-import fs from "fs/promises";
 import os from "os";
-import { RootedDir } from "@/lib/files/rootedFs";
+import { RootedDir, statEntry } from "@/lib/files/rootedFs";
 
 /** Past this many entries the drive is not listed, and the push says its overwrites went unchecked. */
 export const DRIVE_SNAPSHOT_MAX_ENTRIES = 100_000;
@@ -52,7 +51,8 @@ export async function snapshotWithFind(
   driveDir: string,
   maxEntries = DRIVE_SNAPSHOT_MAX_ENTRIES,
 ): Promise<DriveSnapshot | undefined> {
-  const root = await fs.lstat(driveDir).catch(() => undefined);
+  // A missing drive must not pass for an empty one: find would only report its root as vanished.
+  const root = await statEntry(driveDir, "").catch(() => undefined);
   if (!root?.isDirectory()) return undefined;
   return new Promise((resolve) => {
     const snapshot: DriveSnapshot = new Map();
@@ -112,7 +112,7 @@ export async function snapshotByWalk(
     await Promise.all(
       files.map(async (entry) => {
         // An entry removed between readdir and lstat (another agent at work) is simply not there.
-        const stat = await fs.lstat(dir.childPath(entry.name), { bigint: true }).catch(() => undefined);
+        const stat = await dir.lstat(entry.name, { bigint: true }).catch(() => undefined);
         if (stat) snapshot.set(dir.childRel(entry.name), `${stat.ino}:${stat.size}:${stat.ctimeNs}`);
       }),
     );

@@ -78,8 +78,8 @@ const eslintConfig = defineConfig([
       "lib/files/move.ts",
       "lib/uploads/upload.ts",
       "lib/uploads/sweeper.ts",
-      "lib/agent/driveAccess.ts",
       "lib/agent/tools/drive*.ts",
+      "lib/drives/driveChanges.ts",
     ],
     ignores: ["**/*.test.ts"],
     rules: {

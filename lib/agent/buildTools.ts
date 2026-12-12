@@ -150,12 +150,10 @@ export function buildTools(
     ...(isCaller(workspaceId)
       ? [new AgentCallTool(workspaceId, store, containers, config), new ListAgentsTool(workspaceId, store)]
       : []),
-    ...drives.bound,
+    ...drives,
   ];
 
-  const toolMap: Record<string, (typeof tools)[number]> = Object.fromEntries(
-    [...tools, ...drives.callableOnly].map((t) => [t.name, t]),
-  );
+  const toolMap: Record<string, (typeof tools)[number]> = Object.fromEntries(tools.map((t) => [t.name, t]));
 
   const modelWithTools = model.bindTools(tools);
 

@@ -1,6 +1,6 @@
 // The only place a caller path becomes a host path. Each directory on the way is opened without following
 // links and pinned by its descriptor, so a path component swapped for a link cannot redirect an operation.
-import { constants, type Dirent, type Stats } from "fs";
+import { constants, type BigIntStats, type Dirent, type Stats } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import { randomBytes } from "crypto";
@@ -113,8 +113,10 @@ export class RootedDir {
   }
 
   /** Never follows: a link reports as a link. */
-  async lstat(name: string): Promise<Stats> {
-    return fs.lstat(this.childPath(name));
+  lstat(name: string): Promise<Stats>;
+  lstat(name: string, opts: { bigint: true }): Promise<BigIntStats>;
+  async lstat(name: string, opts?: { bigint: true }): Promise<Stats | BigIntStats> {
+    return fs.lstat(this.childPath(name), opts);
   }
 
   stat(): Promise<Stats> {
