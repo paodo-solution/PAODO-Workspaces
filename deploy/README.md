@@ -22,15 +22,16 @@ then restrict inbound access:
 ```bash
 git clone https://github.com/paodo-solution/PAODO-Workspaces.git
 cd PAODO-Workspaces
-git checkout v0.3.0   # the latest release
+VERSION=$(git tag -l 'v*' --sort=-v:refname | grep -v -e '-' | head -1)   # the latest release
+git checkout "$VERSION"
 cp .env.example .env
+echo "PAODO_VERSION=${VERSION#v}" >> .env
 chmod 600 .env
 nano .env
 ```
 
 Set:
 
-- `PAODO_VERSION` to that release, without the `v` (`0.3.0`);
 - `PAODO_AUTH_MODE` to `basic` or `iap`, and the variables that mode requires;
 - `PAODO_TRUSTED_HOSTS` to the UI's domain (comma-separated if several);
 - `MAX_CONCURRENT_AGENT_RUNS` to the instance-wide emergency ceiling (start with `10`);
@@ -188,14 +189,15 @@ remote address, so the block lands on you, not on the gateway.
 
 ```bash
 git fetch --tags
-git checkout v0.3.1   # the new release
-# in .env: PAODO_VERSION=0.3.1
+VERSION=$(git tag -l 'v*' --sort=-v:refname | grep -v -e '-' | head -1)   # the latest release
+git checkout "$VERSION"
+sed -i "s/^PAODO_VERSION=.*/PAODO_VERSION=${VERSION#v}/" .env
 docker compose pull
 docker compose up -d --no-build
 ```
 
 With the optional gateway, pass `-f docker-compose.yml -f docker-compose.workspace-api.yml` to both
-`docker compose` commands. To roll back, do the same with the previous release.
+`docker compose` commands. To roll back, do the same with `VERSION` set to the previous release's tag.
 
 A change to `deploy/caddy/Caddyfile` alone needs no rebuild and no recreate — the directory is
 mounted, so the container reads whatever the checkout left there:
