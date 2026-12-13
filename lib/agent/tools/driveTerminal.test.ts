@@ -6,6 +6,8 @@ import os from "os";
 import path from "path";
 import type { DriveCageResult, IDriveSandbox } from "@/lib/infra/docker/driveSandbox";
 import { MAX_INLINE_BYTES } from "@/lib/infra/limits";
+import { classifyToolStatus } from "@/lib/agent/toolUtils";
+import type { TransferReceipt } from "./driveTerminal";
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "driveterminal-test-"));
 afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -39,22 +41,46 @@ function result(overrides: Partial<DriveCageResult> = {}): DriveCageResult {
   };
 }
 
-const format = (r: DriveCageResult, readOnly = true, mode: "explore" | "pull" | "push" = "explore") =>
-  mods.formatDriveTerminalResult(r, "docs", readOnly, mode);
+const format = (
+  r: DriveCageResult,
+  readOnly = true,
+  mode: "explore" | "pull" | "push" = "explore",
+  receipt?: TransferReceipt,
+) => mods.formatDriveTerminalResult(r, { driveName: "docs", readOnly, mode, receipt });
+
+const NOTHING = { overwritten: [], deleted: [], created: [], createdBytes: 0 };
+// Some filesystems stamp change times coarsely; a real cage takes far longer to start.
+const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 describe("formatDriveTerminalResult", () => {
   it("returns plain output as is", () => {
     expect(format(result({ stdout: Buffer.from("a.md\nb.md\n") }))).toBe("a.md\nb.md");
   });
 
-  it("says when there was no output at all", () => {
-    expect(format(result())).toBe("(no output)");
+  it("says a command succeeded when it printed nothing", () => {
+    expect(format(result())).toBe("Command succeeded with no output.");
   });
 
-  it("names a cut and how to narrow the command", () => {
+  it("leads with an error the usage dashboard marks failed, whatever stopped the command", () => {
+    for (const r of [
+      result({ code: 1, stderr: Buffer.from("boom\n") }),
+      result({ code: 137 }),
+      result({ outcome: "timed_out", code: 124 }),
+      result({ outcome: "disk_full", code: null }),
+    ]) {
+      expect(format(r, false)).toMatch(/^Error: /);
+      expect(classifyToolStatus(format(r, false))).toBe("error");
+    }
+    expect(classifyToolStatus(format(result({ stdout: Buffer.from("a.md\n") })))).toBe("ok");
+  });
+
+  it("names a non-zero exit code, and nothing more", () => {
+    expect(format(result({ code: 1 }))).toBe('Error: command exited with code 1 on drive "docs".');
+  });
+
+  it("names a cut and how much was shown", () => {
     const text = format(result({ stdout: Buffer.alloc(MAX_INLINE_BYTES, "a"), stdoutBytes: 2 * 1024 * 1024 }));
-    expect(text).toContain("[output truncated: showing the first 29.3KB of 2.0MB.");
-    expect(text).toContain("rg -l");
+    expect(text).toMatch(/\n\[output truncated: first 29\.3KB of 2\.0MB shown\]$/);
   });
 
   it("replaces binary output whole with its size", () => {
@@ -66,10 +92,10 @@ describe("formatDriveTerminalResult", () => {
     expect(text).toBe("[binary output not shown (195.3KB)]\n[stderr]: warn");
   });
 
-  // find -print0 and the like: a few NULs in text are dropped, the text is kept.
-  it("keeps mostly-text output, dropping its null bytes", () => {
+  // find -print0 and the like: a few NULs in text become line breaks, so the names stay apart.
+  it("keeps mostly-text output, its null bytes shown as line breaks", () => {
     const text = format(result({ stdout: Buffer.from("docs/a.md\0docs/b.md\0") }));
-    expect(text).toBe("docs/a.mddocs/b.md\n[2 null bytes removed]");
+    expect(text).toBe("docs/a.md\ndocs/b.md\n[2 null bytes shown as line breaks]");
   });
 
   it("does not take accented or non-Latin text for binary", () => {
@@ -80,9 +106,9 @@ describe("formatDriveTerminalResult", () => {
 
   it("explains a refused write on a read-only drive", () => {
     const text = format(result({ code: 1, stderr: Buffer.from("rm: cannot remove 'a.md': Read-only file system\n") }));
+    expect(text).toMatch(/^Error: command exited with code 1 on drive "docs"\.\n/);
     expect(text).toContain("[stderr]: rm: cannot remove 'a.md': Read-only file system");
     expect(text).toContain('[read-only] Drive "docs" is read-only for agents');
-    expect(text).toContain("[exit code 1]");
   });
 
   it("points a write on the read-only side at the mode that allows it", () => {
@@ -127,7 +153,7 @@ describe("formatDriveTerminalResult", () => {
       "OSError: [Errno 28] No space left on device",
     ]) {
       const text = format(result({ code: 1, stderr: Buffer.from(`${stderr}\n`) }));
-      expect(text).toContain("[tmp] The sandbox's /tmp holds only 64MB; the server's disk is not full.");
+      expect(text).toMatch(/\n\[tmp\] The sandbox's \/tmp holds 64MB; the server's disk is not full\.$/);
     }
     expect(format(result({ code: 0 }))).not.toContain("[tmp]");
   });
@@ -141,7 +167,7 @@ describe("formatDriveTerminalResult", () => {
       }),
       false,
     );
-    expect(text).toContain("[disk full]");
+    expect(text).toMatch(/^Error: disk full\./);
     expect(text).not.toContain("[tmp]");
   });
 
@@ -165,9 +191,69 @@ describe("formatDriveTerminalResult", () => {
 
   it("keeps partial output and says why a command was stopped", () => {
     const timedOut = format(result({ outcome: "timed_out", code: 124, stdout: Buffer.from("partial") }));
-    expect(timedOut).toContain("partial");
-    expect(timedOut).toContain("[killed] Command stopped after 60s.");
-    expect(format(result({ code: 137 }))).toContain("Most likely out of memory (the sandbox has 256m)");
+    expect(timedOut).toBe("Error: command stopped after 60s, the sandbox's time limit.\npartial");
+    expect(format(result({ code: 137 }))).toBe(
+      "Error: command killed, most likely out of memory (the sandbox has 256MB).",
+    );
+  });
+
+  // The command's own message names the path; the agent needs nothing added.
+  it("leaves a path that is not there to the command's own message", () => {
+    const text = format(
+      result({ code: 1, stderr: Buffer.from("cp: cannot stat 'report.md': No such file or directory\n") }),
+      false,
+      "pull",
+    );
+    expect(text).toBe(
+      'Error: command exited with code 1 on drive "docs".\n' +
+        "[stderr]: cp: cannot stat 'report.md': No such file or directory",
+    );
+  });
+
+  it("puts a pull's receipt before the command's own output", () => {
+    const copied = { files: ["downloads/docs/a.md"], bytes: 3 };
+    expect(
+      format(result({ stdout: Buffer.from("'a.md' -> '/workspace/downloads/docs/a.md'\n") }), true, "pull", {
+        mode: "pull",
+        copied,
+      }),
+    ).toBe("Copied 1 file into your workspace (3B): downloads/docs/a.md\n'a.md' -> '/workspace/downloads/docs/a.md'");
+    expect(format(result(), true, "pull", { mode: "pull", copied: { files: [], bytes: 0 } })).toBe(
+      "[nothing copied] No file in your workspace changed.",
+    );
+  });
+
+  it("calls a failed pull's copies partial, after the error", () => {
+    const failed = format(
+      result({ code: 1, stderr: Buffer.from("cp: cannot stat 'b.md': No such file or directory\n") }),
+      true,
+      "pull",
+      { mode: "pull", copied: { files: ["a.md"], bytes: 3 } },
+    );
+    expect(failed.split("\n").slice(0, 3)).toEqual([
+      'Error: command exited with code 1 on drive "docs".',
+      "[partial] Copied 1 file into your workspace before it stopped (3B): a.md",
+      "[stderr]: cp: cannot stat 'b.md': No such file or directory",
+    ]);
+  });
+
+  it("ends a push with its receipt alone, and calls a failed one's partial", () => {
+    const pushed = { mode: "push" as const, changes: { ...NOTHING, created: ["r.md"], createdBytes: 3 } };
+    expect(format(result(), false, "push", pushed)).toBe('Pushed 1 new file to drive "docs" (3B): r.md');
+    const failed = format(result({ code: 1, stderr: Buffer.from("x\n") }), false, "push", pushed);
+    expect(failed).toContain('[partial] Pushed 1 new file to drive "docs" before it stopped');
+    expect(format(result(), false, "push", { mode: "push", changes: NOTHING })).toBe(
+      '[nothing pushed] No file on drive "docs" changed.',
+    );
+  });
+
+  it("lists what a pull or push stopped by the user had already copied", () => {
+    expect(
+      format(result({ outcome: "aborted", code: null }), true, "pull", {
+        mode: "pull",
+        copied: { files: ["a.md"], bytes: 1 },
+      }),
+    ).toBe("[killed] Stopped by user.\n[partial] Copied 1 file into your workspace before it stopped (1B): a.md");
   });
 
   it("turns cage failures into errors the agent can act on", () => {
@@ -187,30 +273,44 @@ describe("formatDriveTerminalResult", () => {
 
   it("says why a writable drive's command was stopped, and that its last file may be incomplete", () => {
     expect(format(result({ outcome: "disk_full", code: null }), false)).toBe(
-      "[disk full] Under 1.0GB free on the server: commands on writable drives are stopped, and a file being " +
+      "Error: disk full. Under 1.0GB free on the server: commands on writable drives are stopped, and a file being " +
         "written when it stopped may be incomplete. Ask the user to free up space.",
     );
   });
 
   it("shows a command's own exit 125 with its output, not as a cage failure", () => {
-    expect(format(result({ code: 125, stdout: Buffer.from("hello\n") }))).toBe("hello\n[exit code 125]");
+    expect(format(result({ code: 125, stdout: Buffer.from("hello\n") }))).toBe(
+      'Error: command exited with code 125 on drive "docs".\nhello',
+    );
   });
 });
 
 describe("DriveTerminalTool", () => {
+  /** A real workspace folder, named ws1 as the mounts expect, for the pull's listing. */
+  function workspaceDir(): string {
+    const dir = path.join(ROOT, "workspaces", "ws1");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
   function fakeSandbox() {
     const run = vi.fn<IDriveSandbox["run"]>(async () => result({ stdout: Buffer.from("ok\n") }));
     return { sandbox: { run } as IDriveSandbox, run };
   }
 
-  it("refuses a drive this workspace is not connected to, without starting a cage", async () => {
+  it("refuses a drive this workspace is not connected to, naming those it is, without starting a cage", async () => {
     const { sandbox, run } = fakeSandbox();
     mods.store.createDrive("docs");
-    const text = await new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox).invoke({
-      drive_name: "docs",
-      command: "ls",
-    });
-    expect(text).toBe('Error: drive "docs" is not accessible.');
+    const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox);
+    expect(await tool.invoke({ drive_name: "docs", command: "ls" })).toBe(
+      'Error: no drive "docs" is connected to this workspace; it has none.',
+    );
+    const invoices = mods.store.createDrive("Supplier Invoices", undefined, true);
+    mods.store.connectDrive(invoices.id, "ws1");
+    mods.store.connectDrive(mods.store.createDrive("archive").id, "ws1");
+    expect(await tool.invoke({ drive_name: "docs", command: "ls" })).toBe(
+      'Error: no drive "docs" is connected to this workspace. Connected: "Supplier Invoices" (writable), "archive" (read-only).',
+    );
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -248,10 +348,86 @@ describe("DriveTerminalTool", () => {
     mods.store.connectDrive(drive.id, "ws1");
     const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", sandbox);
     expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/a .", mode: "push" })).toBe(
-      'Error: drive "docs" is read-only for agents, so push is refused. Use pull to copy from it.',
+      'Error: drive "docs" is read-only for agents: nothing can be written to it, so push is refused. ' +
+        "You can still read it in explore mode or copy from it with pull.",
     );
     expect(run).not.toHaveBeenCalled();
-    expect(await tool.invoke({ drive_name: "docs", command: "cp a /workspace/", mode: "pull" })).toBe("ok");
+    expect(await tool.invoke({ drive_name: "docs", command: "cp a /workspace/", mode: "pull" })).toContain("\nok");
+  });
+
+  it("lists each of two parallel pulls' own files only, as they take turns", async () => {
+    const docs = mods.store.createDrive("docs");
+    const notes = mods.store.createDrive("notes");
+    mods.store.connectDrive(docs.id, "ws1");
+    mods.store.connectDrive(notes.id, "ws1");
+    const ws = workspaceDir();
+    let running = 0;
+    let overlapped = false;
+    const run = vi.fn<IDriveSandbox["run"]>(async (driveId) => {
+      overlapped ||= running > 0;
+      running += 1;
+      await tick();
+      fs.writeFileSync(path.join(ws, driveId === docs.id ? "invoice.txt" : "notes.md"), "x");
+      await tick();
+      running -= 1;
+      return result();
+    });
+    const tool = new mods.DriveTerminalTool("ws1", ws, { run } as IDriveSandbox);
+    const [fromDocs, fromNotes] = await Promise.all([
+      tool.invoke({ drive_name: "docs", command: "cp invoice.txt /workspace/", mode: "pull" }),
+      tool.invoke({ drive_name: "notes", command: "cp notes.md /workspace/", mode: "pull" }),
+    ]);
+    expect(fromDocs).toBe("Copied 1 file into your workspace (1B): invoice.txt");
+    expect(fromNotes).toBe("Copied 1 file into your workspace (1B): notes.md");
+    expect(overlapped).toBe(false);
+  });
+
+  it("runs explore calls at once, beside a transfer", async () => {
+    const drive = mods.store.createDrive("docs");
+    mods.store.connectDrive(drive.id, "ws1");
+    let running = 0;
+    let overlapped = false;
+    const run = vi.fn<IDriveSandbox["run"]>(async () => {
+      overlapped ||= running > 0;
+      running += 1;
+      await tick();
+      running -= 1;
+      return result();
+    });
+    const tool = new mods.DriveTerminalTool("ws1", workspaceDir(), { run } as IDriveSandbox);
+    await Promise.all([
+      tool.invoke({ drive_name: "docs", command: "ls" }),
+      tool.invoke({ drive_name: "docs", command: "cp a /workspace/", mode: "pull" }),
+    ]);
+    expect(overlapped).toBe(true);
+  });
+
+  it("ends a pull with the workspace files it copied, listed by the app", async () => {
+    const drive = mods.store.createDrive("docs");
+    mods.store.connectDrive(drive.id, "ws1");
+    const ws = workspaceDir();
+    fs.writeFileSync(path.join(ws, "before.md"), "old");
+    await tick();
+    const run = vi.fn<IDriveSandbox["run"]>(async () => {
+      await tick();
+      fs.mkdirSync(path.join(ws, "downloads/docs"), { recursive: true });
+      fs.writeFileSync(path.join(ws, "downloads/docs/a.md"), "abc");
+      return result();
+    });
+    const tool = new mods.DriveTerminalTool("ws1", ws, { run } as IDriveSandbox);
+    expect(await tool.invoke({ drive_name: "docs", command: "cp a.md /workspace/downloads/docs/", mode: "pull" })).toBe(
+      "Copied 1 file into your workspace (3B): downloads/docs/a.md",
+    );
+    run.mockResolvedValueOnce(result());
+    expect(await tool.invoke({ drive_name: "docs", command: "cp a.md /tmp/", mode: "pull" })).toMatch(
+      /^\[nothing copied\]/,
+    );
+    run.mockResolvedValueOnce(
+      result({ code: 1, stderr: Buffer.from("cp: cannot stat 'x': No such file or directory\n") }),
+    );
+    const failed = await tool.invoke({ drive_name: "docs", command: "cp x /workspace/", mode: "pull" });
+    expect(failed).toMatch(/^Error: command exited with code 1 on drive "docs"\.\n\[nothing copied\] No file/);
+    expect(await tool.invoke({ drive_name: "docs", command: "ls" })).not.toContain("copied");
   });
 
   it("mounts the drive by its own access even in push, behind the refusal", () => {
@@ -272,17 +448,18 @@ describe("DriveTerminalTool", () => {
     const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", { run } as IDriveSandbox);
 
     expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/report.md .", mode: "push" })).toBe(
-      '(no output)\n[overwrote] 1 existing file on drive "docs" changed during this command: report.md\n' +
-        "[local copy] Delete pushed files from your workspace with execute_command (rm).",
+      '[overwrote] 1 existing file on drive "docs" was overwritten during this command: report.md',
     );
-    expect(await tool.invoke({ drive_name: "docs", command: "sed -i s/a/b/ report.md" })).toBe("(no output)");
+    expect(await tool.invoke({ drive_name: "docs", command: "sed -i s/a/b/ report.md" })).toBe(
+      "Command succeeded with no output.",
+    );
     run.mockResolvedValueOnce(result({ outcome: "not_started", code: 125, stderr: Buffer.from("docker: boom") }));
     expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/x .", mode: "push" })).toBe(
       'Error: drive "docs" is not accessible.',
     );
   });
 
-  it("reminds to delete the local copy only after a clean push that wrote to the drive", async () => {
+  it("ends a push with the drive files it created, or says it changed none", async () => {
     const drive = mods.store.createDrive("docs", undefined, true);
     mods.store.connectDrive(drive.id, "ws1");
     const dir = mods.store.resolveDriveDir("ws1", "docs")!.dir;
@@ -294,18 +471,18 @@ describe("DriveTerminalTool", () => {
     const tool = new mods.DriveTerminalTool("ws1", "/data/ws1", { run } as IDriveSandbox);
 
     expect(await tool.invoke({ drive_name: "docs", command: "cp /workspace/new.md .", mode: "push" })).toBe(
-      '(no output)\n[new] 1 new file on drive "docs".\n' +
-        "[local copy] Delete pushed files from your workspace with execute_command (rm).",
+      'Pushed 1 new file to drive "docs" (4B): new.md',
     );
     run.mockResolvedValueOnce(result());
-    expect(await tool.invoke({ drive_name: "docs", command: "ls /workspace", mode: "push" })).toBe("(no output)");
+    expect(await tool.invoke({ drive_name: "docs", command: "ls /workspace", mode: "push" })).toBe(
+      '[nothing pushed] No file on drive "docs" changed.',
+    );
     run.mockImplementationOnce(async () => {
       fs.writeFileSync(path.join(dir, "half.md"), "part");
       return result({ code: 1, stderr: Buffer.from("cp: error writing 'out/b': Input/output error\n") });
     });
     const failed = await tool.invoke({ drive_name: "docs", command: "cp -r /workspace/out .", mode: "push" });
-    expect(failed).toContain('[new] 1 new file on drive "docs".');
-    expect(failed).not.toContain("[local copy]");
+    expect(failed).toContain('[partial] Pushed 1 new file to drive "docs" before it stopped (4B): half.md');
   });
 
   it("refuses an empty command", async () => {
