@@ -25,9 +25,7 @@ external API / MCP. Workspaces can be wired into a graph, so agents discover eac
 tasks. Think of it as multiple instances of VS Code + Claude Code, each in its own sandbox
 environment, wired together for collaboration.
 
-_Demo video of PAODO in action_ :
-
-[![PAODO Workspaces demo video](https://img.youtube.com/vi/fxoLx7u8wSE/maxresdefault.jpg)](https://www.youtube.com/watch?v=fxoLx7u8wSE)
+![PAODO Workspaces demo: three agents process a week of supplier invoices](doc/images/demo-invoice-run.gif)
 
 ## Features
 
