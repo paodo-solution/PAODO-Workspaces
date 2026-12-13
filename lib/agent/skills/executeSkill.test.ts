@@ -304,6 +304,21 @@ describe("executeSkill — callee run and output contract", () => {
     expect(runner.inputs[2]).toContain("'quantity' must be number");
   });
 
+  it("validates only the final message, not narration written before tool calls", async () => {
+    const inputs: string[] = [];
+    const run = async function* (_messages: unknown, userInput: string): AsyncGenerator<AgentEvent> {
+      inputs.push(userInput);
+      yield { type: "token", content: "I'll start by orienting myself in the workspace." };
+      yield { type: "tool_start", name: "list_directory", args: { path: "." } };
+      yield { type: "tool_result", name: "list_directory", result: "AGENTS.md" };
+      yield { type: "token", content: GOOD_OUTPUT };
+      yield { type: "done" };
+    } as unknown as typeof runAgent;
+    const res = await executeSkill(CALLEE.id, CALLER.id, "check-stock", { sku: "A1" }, opts({ run }));
+    expect(res.state).toBe("completed");
+    expect(inputs).toHaveLength(1);
+  });
+
   it("resolves as OUTPUT_VALIDATION_ERROR after exhausting correction retries", async () => {
     const runner = fakeRunner(["nope", "still nope", "nope again", "never reached"]);
     const res = await executeSkill(

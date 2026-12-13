@@ -136,6 +136,8 @@ async function runCalleeTurn(
     containers: opts.containers,
   })) {
     onEvent?.(event);
+    // Only the final message is the response: narration before a tool call belongs to an earlier step.
+    if (event.type === "tool_start") text = "";
     if (event.type === "token") text += event.content;
     if (event.type === "error") {
       return {
