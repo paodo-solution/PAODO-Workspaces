@@ -11,8 +11,12 @@ vi.mock("@/lib/operations/conversations/manage", () => ({
 vi.mock("@/lib/agent/runBroker", () => ({
   subscribe: () => ({ replay: replay.events, status: "running", unsubscribe }),
 }));
+const drives = vi.hoisted(() => ({ workspaceId: "" }));
 vi.mock("@/lib/drives/store", () => ({
-  driveDisplayName: (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref),
+  driveNamer: (workspaceId: string) => {
+    drives.workspaceId = workspaceId;
+    return (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref);
+  },
 }));
 
 import { NextRequest } from "next/server";
@@ -62,8 +66,8 @@ describe("POST /api/workspaces/{id}/chat", () => {
   });
 
   // The agent passes a drive's id; the browser cannot look it up, so the summary it gets names the drive.
-  it("names the drive in a tool call's summary", async () => {
-    const args = { drive_name: "a808ecd5", command: "python3 hello.py" };
+  it("labels a tool call and names its drive, among the workspace's own", async () => {
+    const args = { drive_name: "a808ecd5", command: "python3 hello.py", mode: "pull" };
     replay.events = [{ type: "tool_start", name: "drive_terminal", id: "t1", args }];
     const reader = (await POST(request(), { params })).body!.getReader();
     const event = JSON.parse((await next(reader))!.replace(/^data: /, ""));
@@ -72,8 +76,10 @@ describe("POST /api/workspaces/{id}/chat", () => {
       name: "drive_terminal",
       id: "t1",
       args,
+      label: "Copying from drive",
       summary: "Supplier Invoices · python3 hello.py",
     });
+    expect(drives.workspaceId).toBe("w1");
     await reader.cancel();
   });
 });

@@ -55,9 +55,9 @@ export type AgentErrorCode =
 export type AgentEvent =
   | { type: "token"; content: string }
   | { type: "reasoning"; content: string }
-  // `id`, the provider's tool_call id, pairs tool_link/tool_result with this bubble even for parallel calls to one
-  // tool (consumers fall back to `name`). `summary` is set by the chat route, naming drives the client cannot.
-  | { type: "tool_start"; name: string; id?: string; args: Record<string, unknown>; summary?: string }
+  // The provider's tool_call id, pairing tool_link/tool_result with the bubble tool_start opened —
+  // which `name` cannot do for parallel calls to one tool. Consumers fall back to `name` without it.
+  | { type: "tool_start"; name: string; id?: string; args: Record<string, unknown> }
   // call_agent only: emitted mid-run, the moment the callee's conversation is created, so the
   // caller shows the "View session" deep-link while the callee is still working (not just at end).
   | { type: "tool_link"; name: string; id?: string; meta: CallAgentMeta }

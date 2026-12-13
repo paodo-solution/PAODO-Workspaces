@@ -9,8 +9,7 @@ import {
   type ToolMessage,
 } from "@langchain/core/messages";
 import type { Message } from "@/lib/transcript/message";
-import { toolArgSummary, toolLabel } from "@/lib/transcript/toolDisplay";
-import { driveDisplayName } from "@/lib/drives/store";
+import { describeToolCall, type DriveNamer } from "@/lib/transcript/toolDisplay";
 import { contentToText } from "@/lib/transcript/content";
 import { storedReasoning } from "./reasoningReplay";
 
@@ -57,6 +56,8 @@ function readRunError(message: BaseMessage): string | null {
 export interface TranscriptOptions {
   /** Keep each tool call's full arguments and output (VS Code's tool log); off for the web chat. */
   toolDetail?: boolean;
+  /** Names the drives tool calls pass; without one, a drive shows as the agent passed it. */
+  driveName?: DriveNamer;
 }
 
 export function messagesToTranscript(
@@ -103,12 +104,13 @@ export function messagesToTranscript(
           if (text.trim()) out.push({ role: "assistant", content: text, thinking: true });
           for (const tc of toolCalls) {
             const args = (tc.args ?? {}) as Record<string, unknown>;
+            const { label, summary } = describeToolCall(tc.name, args, options.driveName);
             const idx =
               out.push({
                 role: "tool_start",
                 toolName: tc.name,
-                toolLabel: toolLabel(tc.name, args),
-                toolSummary: toolArgSummary(tc.name, args, driveDisplayName),
+                toolLabel: label,
+                toolSummary: summary,
                 toolDone: true,
                 ...(options.toolDetail ? { toolInput: args } : {}),
               }) - 1;

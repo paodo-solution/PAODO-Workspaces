@@ -61,6 +61,44 @@ describe("resolveDriveDir", () => {
   });
 });
 
+// The chat names the drive a call ran on, so it resolves exactly as resolveDriveDir does.
+describe("driveNamer", () => {
+  it("names a connected drive from its id or any casing of its name", () => {
+    const drive = store.createDrive("Supplier Invoices");
+    store.connectDrive(drive.id, "ws1");
+    const name = store.driveNamer("ws1");
+    expect(name(drive.id)).toBe("Supplier Invoices");
+    expect(name(` ${drive.id} `)).toBe("Supplier Invoices");
+    expect(name("supplier invoices")).toBe("Supplier Invoices");
+  });
+
+  // Naming another workspace's drive would show its name in a chat whose call was refused.
+  it("leaves a drive the workspace is not connected to as passed", () => {
+    const drive = store.createDrive("Payroll");
+    store.connectDrive(drive.id, "ws2");
+    expect(store.driveNamer("ws1")(drive.id)).toBe(drive.id);
+    expect(store.driveNamer("ws1")("nope")).toBe("nope");
+  });
+
+  it("reads the drives once, on first use", () => {
+    const drive = store.createDrive("articles");
+    store.connectDrive(drive.id, "ws1");
+    const read = vi.spyOn(fs, "readFileSync");
+    try {
+      const name = store.driveNamer("ws1");
+      expect(read).not.toHaveBeenCalled();
+      name(drive.id);
+      const reads = read.mock.calls.length;
+      expect(reads).toBeGreaterThan(0);
+      name("articles");
+      name("nope");
+      expect(read).toHaveBeenCalledTimes(reads);
+    } finally {
+      read.mockRestore();
+    }
+  });
+});
+
 describe("formatDriveLine", () => {
   it("renders name, id, access and description", () => {
     const drive = store.createDrive("articles", "shared feed");

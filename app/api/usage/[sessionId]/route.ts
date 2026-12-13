@@ -3,18 +3,19 @@
 export const runtime = "nodejs";
 
 import { type NextRequest, NextResponse } from "next/server";
-import { driveDisplayName } from "@/lib/drives/store";
-import { toolArgSummary } from "@/lib/transcript/toolDisplay";
+import { driveNamer } from "@/lib/drives/store";
+import { describeToolCall } from "@/lib/transcript/toolDisplay";
 import { getSessionDetail } from "@/lib/usage/queries";
-import type { SessionDetailRecord } from "@/lib/usage/types";
+import type { SessionDetailRecord, SessionDetailView } from "@/lib/usage/types";
 
-/** Each tool call's one-line summary, written here as in the chat route: naming a drive takes the server. */
-function withSummaries(detail: SessionDetailRecord): SessionDetailRecord {
+/** Each tool call with its label and summary, written here as in the chat route: naming a drive takes the server. */
+function toView(detail: SessionDetailRecord): SessionDetailView {
+  const driveName = driveNamer(detail.session.workspaceId);
   return {
     ...detail,
     turns: detail.turns.map((turn) => ({
       ...turn,
-      toolCalls: turn.toolCalls.map((tc) => ({ ...tc, summary: toolArgSummary(tc.name, tc.args, driveDisplayName) })),
+      toolCalls: turn.toolCalls.map((tc) => ({ ...tc, ...describeToolCall(tc.name, tc.args, driveName) })),
     })),
   };
 }
@@ -23,6 +24,6 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ ses
   const { sessionId } = await params;
   const detail = getSessionDetail(sessionId);
   return detail
-    ? NextResponse.json(withSummaries(detail))
+    ? NextResponse.json(toView(detail))
     : NextResponse.json({ error: "Usage session not found" }, { status: 404 });
 }

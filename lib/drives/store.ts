@@ -82,11 +82,6 @@ export function getDrive(driveId: string): Drive | undefined {
   return listDrives().find((d) => d.id === driveId);
 }
 
-/** A drive's current name from the id or name an agent passed, for display; an unknown one stays as passed. */
-export function driveDisplayName(ref: string): string {
-  return getDrive(ref.trim())?.name ?? ref;
-}
-
 function saveConnections(
   connections: DriveConnection[],
   context: { operation: string; connectionId?: string; driveId?: string; workspaceId?: string },
@@ -254,12 +249,23 @@ export function getDrivesForWorkspace(workspaceId: string): Drive[] {
   return listDrives().filter((d) => driveIds.has(d.id));
 }
 
-// Resolves an id (stable, what agents pass on) or a case-insensitive name to a drive connected to this
-// workspace, or null.
-export function resolveDriveDir(workspaceId: string, driveRef: string): { drive: Drive; dir: string } | null {
+/** The drive an id (stable, what agents pass on) or a case-insensitive name refers to, among `drives`. */
+export function findDriveByRef(drives: readonly Drive[], driveRef: string): Drive | undefined {
   const ref = driveRef.trim();
   const wantedName = ref.toLowerCase();
-  const drive = getDrivesForWorkspace(workspaceId).find((d) => d.id === ref || d.name.toLowerCase() === wantedName);
+  return drives.find((d) => d.id === ref || d.name.toLowerCase() === wantedName);
+}
+
+/** The connected drive an agent's reference resolves to, and its content directory, or null. */
+export function resolveDriveDir(workspaceId: string, driveRef: string): { drive: Drive; dir: string } | null {
+  const drive = findDriveByRef(getDrivesForWorkspace(workspaceId), driveRef);
   if (!drive) return null;
   return { drive, dir: driveContentDir(drive.id) };
+}
+
+// Names a workspace's drives for display, resolving as resolveDriveDir does; an unknown reference stays as passed.
+// It reads the drives once, on first use, so a request that names many calls reads the registry once.
+export function driveNamer(workspaceId: string): (ref: string) => string {
+  let drives: Drive[] | undefined;
+  return (ref) => findDriveByRef((drives ??= getDrivesForWorkspace(workspaceId)), ref)?.name ?? ref;
 }

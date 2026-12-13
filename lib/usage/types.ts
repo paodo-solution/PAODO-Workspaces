@@ -20,8 +20,6 @@ export interface ToolCallRecord {
   args: Record<string, unknown>;
   output: string;
   status: ToolStatus;
-  /** Never stored: the usage detail route adds the call's one-line summary, which names drives. */
-  summary?: string;
 }
 
 export interface RunErrorRecord {
@@ -93,6 +91,18 @@ export interface SessionTextRecord {
 export interface SessionDetailRecord {
   session: SessionRecord;
   turns: TurnRecord[];
+}
+
+/** A call as the usage detail route sends it, with the label and summary only the server writes (they name drives). */
+export interface ToolCallView extends ToolCallRecord {
+  label: string;
+  summary: string;
+}
+
+/** What `GET /api/usage/{sessionId}` answers: the stored session, each tool call described for display. */
+export interface SessionDetailView {
+  session: SessionRecord;
+  turns: Array<Omit<TurnRecord, "toolCalls"> & { toolCalls: ToolCallView[] }>;
 }
 
 /** Lightweight dashboard fields; full text and tool I/O stay in SQLite but are not selected. */

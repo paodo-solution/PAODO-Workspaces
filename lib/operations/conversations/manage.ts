@@ -7,6 +7,7 @@ import type { ConversationMeta } from "@/lib/conversations/store";
 import * as broker from "@/lib/agent/runBroker";
 import { messagesToTranscript, type TranscriptOptions } from "@/lib/agent/messageSerialization";
 import { getConversationOutputTokens } from "@/lib/usage/queries";
+import { driveNamer } from "@/lib/drives/store";
 import { startWorkspaceRun } from "@/lib/operations/agent/run";
 import { ConversationNotFoundError } from "@/lib/operations/agent/errors";
 
@@ -29,6 +30,7 @@ export interface ConversationOperationDeps {
   broker?: ConversationBroker;
   transcript?: typeof messagesToTranscript;
   outputTokens?: typeof getConversationOutputTokens;
+  driveNamer?: typeof driveNamer;
   startRun?: typeof startWorkspaceRun;
 }
 
@@ -57,6 +59,7 @@ function dependencies(deps: ConversationOperationDeps) {
     broker: deps.broker ?? broker,
     transcript: deps.transcript ?? messagesToTranscript,
     outputTokens: deps.outputTokens ?? getConversationOutputTokens,
+    driveNamer: deps.driveNamer ?? driveNamer,
     startRun: deps.startRun ?? startWorkspaceRun,
   };
 }
@@ -79,7 +82,10 @@ function detail(
     meta,
     running,
     userInput: running ? deps.broker.peekUserInput(workspaceId, conversationId) : null,
-    transcript: deps.transcript(messages, deps.outputTokens(workspaceId, conversationId), options),
+    transcript: deps.transcript(messages, deps.outputTokens(workspaceId, conversationId), {
+      ...options,
+      driveName: deps.driveNamer(workspaceId),
+    }),
   };
 }
 

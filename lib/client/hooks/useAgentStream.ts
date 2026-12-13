@@ -3,7 +3,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
-import type { AgentEvent } from "@/lib/agent/runner";
+import type { ChatEvent } from "@/lib/transcript/chatEvent";
 import { parseSseStream } from "@/lib/client/sse";
 import {
   type Message,
@@ -20,7 +20,6 @@ import {
 } from "../agentTranscript";
 
 export type { Message };
-export { toolLabel } from "@/lib/transcript/toolDisplay";
 
 interface Options {
   onTurnComplete?: () => void;
@@ -209,7 +208,7 @@ export function useAgentStream(workspaceId: string, conversationId: string | nul
           return outcome;
         }
 
-        for await (const event of parseSseStream<AgentEvent>(res.body)) {
+        for await (const event of parseSseStream<ChatEvent>(res.body)) {
           if (event.type === "token") {
             assistantContent += event.content;
             setPaced(null);

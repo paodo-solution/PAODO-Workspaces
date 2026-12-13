@@ -1,9 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { HumanMessage, AIMessage, ToolMessage, SystemMessage } from "@langchain/core/messages";
-
-vi.mock("@/lib/drives/store", () => ({
-  driveDisplayName: (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref),
-}));
 import {
   serializeMessages,
   deserializeMessages,
@@ -99,11 +95,13 @@ describe("messagesToTranscript", () => {
       new AIMessage({ content: "", tool_calls: [{ id: "t1", name: "drive_terminal", args }] }),
       new ToolMessage({ tool_call_id: "t1", content: "(no output)" }),
     ];
-    expect(messagesToTranscript(messages)[1]).toMatchObject({
+    const driveName = (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref);
+    expect(messagesToTranscript(messages, new Map(), { driveName })[1]).toMatchObject({
       role: "tool_start",
       toolLabel: "Copying from drive",
       toolSummary: "Supplier Invoices · cp -r reports /workspace/reports",
     });
+    expect(messagesToTranscript(messages)[1].toolSummary).toBe("a808ecd5 · cp -r reports /workspace/reports");
   });
 
   // What a reopened conversation used to lose for every provider that is never sent its reasoning.

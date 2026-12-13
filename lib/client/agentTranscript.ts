@@ -1,9 +1,8 @@
-// Pure reducers folding AgentEvents into the chat's message list (no React, so plain node tests work);
+// Pure reducers folding ChatEvents into the chat's message list (no React, so plain node tests work);
 // useAgentStream owns state and repaints. The Message shape lives in lib/transcript/, shared with the server.
-import type { AgentEvent } from "@/lib/agent/runner";
 import type { CallAgentMeta } from "@/lib/agent/tools/agentCall";
+import type { ChatEvent, ChatToolStartEvent } from "@/lib/transcript/chatEvent";
 import type { Message } from "@/lib/transcript/message";
-import { toolArgSummary, toolLabel } from "@/lib/transcript/toolDisplay";
 
 export type { Message };
 
@@ -13,7 +12,7 @@ export interface TranscriptState {
 
 export const emptyTranscript = (): TranscriptState => ({ messages: [] });
 
-type TurnUsageEvent = Extract<AgentEvent, { type: "turn_usage" }>;
+type TurnUsageEvent = Extract<ChatEvent, { type: "turn_usage" }>;
 
 export interface LoopTokenUsage {
   inputTokensTotal: number;
@@ -72,22 +71,15 @@ export function upsertReasoningText(messages: Message[], content: string): Messa
   return [...messages, { role: "reasoning", content }];
 }
 
-// Collapses the current assistant turn into "thinking" and appends the live tool bubble. The server's `summary`
-// names drives, so it wins over one built here from the arguments.
-function appendToolStart(
-  messages: Message[],
-  name: string,
-  args: Record<string, unknown>,
-  id?: string,
-  summary?: string,
-): Message[] {
+// Collapses the current assistant turn into "thinking" and appends the live tool bubble, described by the server.
+function appendToolStart(messages: Message[], event: ChatToolStartEvent): Message[] {
   const last = messages[messages.length - 1];
   const toolMsg: Message = {
     role: "tool_start",
-    toolName: name,
-    ...(id ? { toolCallId: id } : {}),
-    toolLabel: toolLabel(name, args),
-    toolSummary: summary ?? toolArgSummary(name, args),
+    toolName: event.name,
+    ...(event.id ? { toolCallId: event.id } : {}),
+    toolLabel: event.label,
+    toolSummary: event.summary,
     toolDone: false,
   };
   if (last?.role === "assistant" && !last.thinking) {
@@ -167,17 +159,10 @@ function insertUsage(
 
 // Pure reducer for the non-streaming events (tokens/reasoning are coalesced in the hook).
 // Unrecognized events leave the state untouched.
-export function applyDiscreteEvent(
-  state: TranscriptState,
-  event: AgentEvent,
-  turnStartIndex?: number,
-): TranscriptState {
+export function applyDiscreteEvent(state: TranscriptState, event: ChatEvent, turnStartIndex?: number): TranscriptState {
   switch (event.type) {
     case "tool_start":
-      return {
-        ...state,
-        messages: appendToolStart(state.messages, event.name, event.args, event.id, event.summary),
-      };
+      return { ...state, messages: appendToolStart(state.messages, event) };
     case "tool_link":
       return { ...state, messages: attachToolLink(state.messages, event.name, event.meta, event.id) };
     case "tool_result":

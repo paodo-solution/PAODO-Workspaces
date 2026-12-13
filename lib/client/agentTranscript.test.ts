@@ -1,8 +1,8 @@
-// Reducer that folds streamed AgentEvents into chat-transcript bubbles: assistant/
+// Reducer that folds streamed ChatEvents into chat-transcript bubbles: assistant/
 // reasoning text upserts, tool start/result transitions, usage totals, and notices.
 
 import { describe, it, expect } from "vitest";
-import type { AgentEvent } from "@/lib/agent/runner";
+import type { ChatEvent } from "@/lib/transcript/chatEvent";
 import {
   type Message,
   type TranscriptState,
@@ -69,8 +69,8 @@ describe("upsertReasoningText", () => {
 
 describe("foldTurnUsageForChat", () => {
   const turnUsage = (
-    overrides: Partial<Extract<AgentEvent, { type: "turn_usage" }>> = {},
-  ): Extract<AgentEvent, { type: "turn_usage" }> => ({
+    overrides: Partial<Extract<ChatEvent, { type: "turn_usage" }>> = {},
+  ): Extract<ChatEvent, { type: "turn_usage" }> => ({
     type: "turn_usage",
     turnId: "turn",
     inputTokensTotal: 100,
@@ -167,7 +167,13 @@ describe("applyDiscreteEvent", () => {
   // Starting a tool closes the preceding assistant turn and adds a spinning tool row.
   it("tool_start collapses the prior assistant turn and appends a tool bubble", () => {
     const start = state([{ role: "assistant", content: "done reasoning" }]);
-    const event: AgentEvent = { type: "tool_start", name: "file_read", args: { file_path: "a.ts" } };
+    const event: ChatEvent = {
+      type: "tool_start",
+      name: "file_read",
+      args: { file_path: "a.ts" },
+      label: "Reading file",
+      summary: "a.ts",
+    };
     expect(applyDiscreteEvent(start, event).messages).toEqual([
       { role: "assistant", content: "done reasoning", thinking: true },
       { role: "tool_start", toolName: "file_read", toolLabel: "Reading file", toolSummary: "a.ts", toolDone: false },
@@ -176,18 +182,26 @@ describe("applyDiscreteEvent", () => {
 
   // With no assistant turn before it, the tool row is simply appended.
   it("tool_start without a prior assistant turn just appends", () => {
-    const event: AgentEvent = { type: "tool_start", name: "glob", args: { pattern: "*.ts" } };
+    const event: ChatEvent = {
+      type: "tool_start",
+      name: "glob",
+      args: { pattern: "*.ts" },
+      label: "Searching files",
+      summary: "*.ts",
+    };
     expect(applyDiscreteEvent(emptyTranscript(), event).messages).toEqual([
       { role: "tool_start", toolName: "glob", toolLabel: "Searching files", toolSummary: "*.ts", toolDone: false },
     ]);
   });
 
-  // The row's label comes from the call's arguments: a drive push says it writes to the drive.
-  it("tool_start labels a drive_terminal row by its mode", () => {
-    const event: AgentEvent = {
+  // Only the server can name a drive from the id the agent passed, so the row shows its label and summary as sent.
+  it("tool_start shows the label and summary the server wrote", () => {
+    const event: ChatEvent = {
       type: "tool_start",
       name: "drive_terminal",
-      args: { drive_name: "Clients", command: "cp -r /workspace/out results", mode: "push" },
+      args: { drive_name: "a808ecd5", command: "cp -r /workspace/out results", mode: "push" },
+      label: "Copying to drive",
+      summary: "Clients · cp -r /workspace/out results",
     };
     expect(applyDiscreteEvent(emptyTranscript(), event).messages).toEqual([
       {
@@ -203,7 +217,7 @@ describe("applyDiscreteEvent", () => {
   // A tool's result flips its matching row from spinning to done.
   it("tool_result flips the matching open tool bubble to done", () => {
     const start = state([{ role: "tool_start", toolName: "file_read", toolDone: false }]);
-    const event: AgentEvent = { type: "tool_result", name: "file_read", result: "contents" };
+    const event: ChatEvent = { type: "tool_result", name: "file_read", result: "contents" };
     expect(applyDiscreteEvent(start, event).messages).toEqual([
       { role: "tool_start", toolName: "file_read", toolDone: true },
     ]);
@@ -213,7 +227,7 @@ describe("applyDiscreteEvent", () => {
   // other tools just mark done.
   it("tool_result attaches the callee session link only for call_agent", () => {
     const start = state([{ role: "tool_start", toolName: "call_agent", toolDone: false }]);
-    const event: AgentEvent = {
+    const event: ChatEvent = {
       type: "tool_result",
       name: "call_agent",
       result: "sub-answer",
@@ -235,7 +249,7 @@ describe("applyDiscreteEvent", () => {
   // gains the deep-link but keeps spinning (toolDone stays false) until its tool_result lands.
   it("tool_link attaches the callee session link to the still-open call_agent bubble", () => {
     const start = state([{ role: "tool_start", toolName: "call_agent", toolDone: false }]);
-    const event: AgentEvent = {
+    const event: ChatEvent = {
       type: "tool_link",
       name: "call_agent",
       meta: { conversationId: "conv-2", workspaceId: "ws-c", workspaceName: "Agent C" },
@@ -260,7 +274,8 @@ describe("applyDiscreteEvent", () => {
       ["call-1", "Agent B"],
       ["call-2", "Agent C"],
     ]) {
-      s = applyDiscreteEvent(s, { type: "tool_start", name: "call_agent", id, args: { workspace } });
+      const display = { label: "call agent", summary: `→ ${workspace}` };
+      s = applyDiscreteEvent(s, { type: "tool_start", name: "call_agent", id, args: { workspace }, ...display });
     }
     s = applyDiscreteEvent(s, {
       type: "tool_link",
@@ -309,7 +324,7 @@ describe("applyDiscreteEvent", () => {
   // Without meta (e.g. a pre-run rejection), the bubble just marks done — no link.
   it("tool_result without meta leaves a call_agent bubble linkless", () => {
     const start = state([{ role: "tool_start", toolName: "call_agent", toolDone: false }]);
-    const event: AgentEvent = { type: "tool_result", name: "call_agent", result: "denied" };
+    const event: ChatEvent = { type: "tool_result", name: "call_agent", result: "denied" };
     expect(applyDiscreteEvent(start, event).messages).toEqual([
       { role: "tool_start", toolName: "call_agent", toolDone: true },
     ]);
@@ -318,7 +333,7 @@ describe("applyDiscreteEvent", () => {
   // Chat passes the loop aggregate only when the visible output closes; the reducer places that
   // single total above the answer while preserving the preceding tool activity.
   it("turn_usage inserts the loop total above the visible assistant output", () => {
-    const event: AgentEvent = {
+    const event: ChatEvent = {
       type: "turn_usage",
       turnId: "turn-output",
       inputTokensTotal: 30,
