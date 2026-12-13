@@ -9,6 +9,8 @@ import { createLogger } from "@/lib/infra/logger";
 import { appErrorResponse } from "@/lib/api/errorResponse";
 import { ConversationNotFoundError } from "@/lib/operations/agent/errors";
 import { prepareWorkspaceChat } from "@/lib/operations/conversations/manage";
+import { driveNamer } from "@/lib/drives/store";
+import { toChatEvent } from "@/lib/transcript/chatEvent";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -38,9 +40,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // A VS Code device that loses its sign-in mid-run is detached, like the events stream; the run goes on.
       const deviceCheck = setInterval(() => deviceSignInLost(req) && close(), SSE_KEEPALIVE_MS);
       deviceCheck.unref?.();
+      // One per stream, so replaying a long run reads the drives once rather than once per tool call.
+      const driveName = driveNamer(id);
       const send = (event: AgentEvent) => {
         if (closed) return;
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(toChatEvent(event, driveName))}\n\n`));
       };
       const close = () => {
         if (closed) return;

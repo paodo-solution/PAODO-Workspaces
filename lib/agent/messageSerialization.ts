@@ -9,7 +9,7 @@ import {
   type ToolMessage,
 } from "@langchain/core/messages";
 import type { Message } from "@/lib/transcript/message";
-import { toolArgSummary } from "@/lib/transcript/toolDisplay";
+import { describeToolCall, type DriveNamer } from "@/lib/transcript/toolDisplay";
 import { contentToText } from "@/lib/transcript/content";
 import { storedReasoning } from "./reasoningReplay";
 
@@ -56,6 +56,8 @@ function readRunError(message: BaseMessage): string | null {
 export interface TranscriptOptions {
   /** Keep each tool call's full arguments and output (VS Code's tool log); off for the web chat. */
   toolDetail?: boolean;
+  /** Names the drives tool calls pass; without one, a drive shows as the agent passed it. */
+  driveName?: DriveNamer;
 }
 
 export function messagesToTranscript(
@@ -101,13 +103,16 @@ export function messagesToTranscript(
         } else {
           if (text.trim()) out.push({ role: "assistant", content: text, thinking: true });
           for (const tc of toolCalls) {
+            const args = (tc.args ?? {}) as Record<string, unknown>;
+            const { label, summary } = describeToolCall(tc.name, args, options.driveName);
             const idx =
               out.push({
                 role: "tool_start",
                 toolName: tc.name,
-                toolSummary: toolArgSummary(tc.name, (tc.args ?? {}) as Record<string, unknown>),
+                toolLabel: label,
+                toolSummary: summary,
                 toolDone: true,
-                ...(options.toolDetail ? { toolInput: (tc.args ?? {}) as Record<string, unknown> } : {}),
+                ...(options.toolDetail ? { toolInput: args } : {}),
               }) - 1;
             if (tc.id) bubbleByCallId.set(tc.id, idx);
           }

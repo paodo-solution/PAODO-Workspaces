@@ -8,6 +8,8 @@ export interface Message {
   // The provider's tool_call id, when it supplied one. Identifies which bubble a later
   // tool_link/tool_result belongs to when one turn opens several bubbles for the same tool.
   toolCallId?: string;
+  // Set with toolSummary from the call's arguments, since some labels depend on them (drive_terminal's mode).
+  toolLabel?: string;
   toolSummary?: string;
   toolDone?: boolean;
   // A call's full arguments and output, only when asked for (`toolDetail`): the web chat shows neither.

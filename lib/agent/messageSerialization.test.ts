@@ -87,6 +87,23 @@ describe("messagesToTranscript", () => {
     expect(plain.toolOutput).toBeUndefined();
   });
 
+  // A reopened conversation labels a drive call by its mode and names the drive, as the live stream did.
+  it("labels a stored drive_terminal call from its arguments", () => {
+    const args = { drive_name: "a808ecd5", command: "cp -r reports /workspace/reports", mode: "pull" };
+    const messages = [
+      new HumanMessage("copy the reports"),
+      new AIMessage({ content: "", tool_calls: [{ id: "t1", name: "drive_terminal", args }] }),
+      new ToolMessage({ tool_call_id: "t1", content: "(no output)" }),
+    ];
+    const driveName = (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref);
+    expect(messagesToTranscript(messages, new Map(), { driveName })[1]).toMatchObject({
+      role: "tool_start",
+      toolLabel: "Copying from drive",
+      toolSummary: "Supplier Invoices · cp -r reports /workspace/reports",
+    });
+    expect(messagesToTranscript(messages)[1].toolSummary).toBe("a808ecd5 · cp -r reports /workspace/reports");
+  });
+
   // What a reopened conversation used to lose for every provider that is never sent its reasoning.
   it("shows a turn's stored reasoning ahead of the text and tool call it led to", () => {
     const messages = [

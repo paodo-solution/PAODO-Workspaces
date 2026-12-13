@@ -66,6 +66,9 @@ describe("drive tools", () => {
     drives.list = [drive("docs")];
     const terminal = build().toolMap.drive_terminal as unknown as { invoke(args: object): Promise<unknown> };
     const result = await terminal.invoke({ drive_name: "docs", command: "cp -r /workspace/out .", mode: "push" });
-    expect(result).toBe('Error: drive "docs" is read-only for agents, so push is refused. Use pull to copy from it.');
+    expect(result).toBe(
+      'Error: drive "docs" is read-only for agents: nothing can be written to it, so push is refused. ' +
+        "You can still read it in explore mode or copy from it with pull.",
+    );
   });
 });

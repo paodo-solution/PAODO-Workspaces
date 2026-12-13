@@ -19,8 +19,7 @@ export function buildPromptConfig(config: LLMProviderConfig): PromptConfig {
   };
 }
 
-// hasDrive gates the local-copy-cleanup bullet, which only applies to workspaces with a drive.
-function buildStaticInstructions(hasDrive: boolean): string {
+function buildStaticInstructions(): string {
   return `# Environment
 - Operating System: Linux (Ubuntu, inside an isolated Docker container)
 - Shell: /bin/bash
@@ -39,7 +38,7 @@ To verify a local service is up, curl it directly from the shell using the port 
 - At the start of every session, call \`list_directory\` to orient yourself.
 - Use \`workspace_history\` to inspect prior platform-managed snapshots, and \`workspace_restore\` only with an explicit sha chosen from that history. Never use shell \`git\` for this history; restores affect files only, not external actions.
 - Prefer editing existing files over creating new ones.
-- Before reporting a task complete, verify it actually worked.${hasDrive ? "\n- A task isn't done while a file you pushed to a drive still has a stale local copy" : ""}
+- Before reporting a task complete, verify it actually worked.
 
 # Multi-Task Execution
 When asked to do multiple things (e.g. "do these 4 tasks"):
@@ -112,7 +111,7 @@ Today's date: ${date}`;
     content: [
       {
         type: "text",
-        text: buildStaticInstructions(Boolean(drivesInfo)),
+        text: buildStaticInstructions(),
       },
       {
         type: "text",

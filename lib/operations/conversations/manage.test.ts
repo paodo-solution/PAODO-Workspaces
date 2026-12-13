@@ -36,6 +36,7 @@ function fixture(running = false): ConversationOperationDeps {
       { role: "assistant" as const, content: (messages[0] as never as { source: string }).source },
     ]),
     outputTokens: vi.fn(() => new Map()),
+    driveNamer: vi.fn(() => (ref: string) => `named ${ref}`),
     startRun: vi.fn(() => ({ workspaceId: "ws-1", conversationId: meta.id, origin: "chat" as const, started: true })),
   };
 }
@@ -83,6 +84,16 @@ describe("conversation operations", () => {
     expect(() => getWorkspaceConversation("ws-1", "missing", deps)).toThrowError(
       expect.objectContaining({ code: "NOT_FOUND" }),
     );
+  });
+
+  // Its calls could only run on the workspace's own drives, so those are the ones its transcript names.
+  it("names drives in the transcript from the workspace's own", () => {
+    const deps = fixture();
+    getWorkspaceConversation("ws-1", "conv-1", deps, { toolDetail: true });
+    expect(deps.driveNamer).toHaveBeenCalledWith("ws-1");
+    const options = vi.mocked(deps.transcript!).mock.calls[0][2];
+    expect(options).toMatchObject({ toolDetail: true });
+    expect(options?.driveName?.("d1")).toBe("named d1");
   });
 
   it("creates and stops through canonical receipts", () => {

@@ -2,13 +2,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const device = vi.hoisted(() => ({ lost: false }));
+const replay = vi.hoisted(() => ({ events: [] as unknown[] }));
 const unsubscribe = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/deviceAuth", () => ({ deviceSignInLost: () => device.lost }));
 vi.mock("@/lib/operations/conversations/manage", () => ({
   prepareWorkspaceChat: () => ({ conversationId: "c1", started: null }),
 }));
 vi.mock("@/lib/agent/runBroker", () => ({
-  subscribe: () => ({ replay: [], status: "running", unsubscribe }),
+  subscribe: () => ({ replay: replay.events, status: "running", unsubscribe }),
+}));
+const drives = vi.hoisted(() => ({ workspaceId: "" }));
+vi.mock("@/lib/drives/store", () => ({
+  driveNamer: (workspaceId: string) => {
+    drives.workspaceId = workspaceId;
+    return (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref);
+  },
 }));
 
 import { NextRequest } from "next/server";
@@ -31,6 +39,7 @@ async function next(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<st
 
 beforeEach(() => {
   device.lost = false;
+  replay.events = [];
   unsubscribe.mockClear();
   vi.useFakeTimers();
 });
@@ -54,5 +63,23 @@ describe("POST /api/workspaces/{id}/chat", () => {
     let chunk = await next(reader);
     while (chunk !== null) chunk = await next(reader);
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  // The agent passes a drive's id; the browser cannot look it up, so the summary it gets names the drive.
+  it("labels a tool call and names its drive, among the workspace's own", async () => {
+    const args = { drive_name: "a808ecd5", command: "python3 hello.py", mode: "pull" };
+    replay.events = [{ type: "tool_start", name: "drive_terminal", id: "t1", args }];
+    const reader = (await POST(request(), { params })).body!.getReader();
+    const event = JSON.parse((await next(reader))!.replace(/^data: /, ""));
+    expect(event).toEqual({
+      type: "tool_start",
+      name: "drive_terminal",
+      id: "t1",
+      args,
+      label: "Copying from drive",
+      summary: "Supplier Invoices · python3 hello.py",
+    });
+    expect(drives.workspaceId).toBe("w1");
+    await reader.cancel();
   });
 });
