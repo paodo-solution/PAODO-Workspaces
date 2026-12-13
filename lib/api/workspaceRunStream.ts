@@ -59,8 +59,8 @@ export function apiConversationStream(req: NextRequest, workspaceId: string, con
             send({ type: "error", message: event.message, ...(event.code ? { code: event.code } : {}) });
             break;
           case "done":
-            // Kept alongside the streamed `token` frames so non-streaming clients still get the whole
-            // answer in one frame; streaming clients accumulate the deltas and can ignore this.
+            // The final answer in one frame, for non-streaming clients. It is not the sum of the `token`
+            // frames: those also carry the text written before each tool call.
             if (!failure) {
               send({ type: "response", content: response, iterationLimitReached: limitReached, conversationId });
             }
