@@ -109,6 +109,7 @@ export interface DriveTerminalCall {
 }
 
 const NO_OUTPUT = "Command succeeded with no output.";
+const STOPPED = "[killed] Stopped by user.";
 
 // A failure leads, so the agent reads it first and classifyToolStatus marks the call failed; the receipt follows,
 // then the command's own output.
@@ -119,7 +120,7 @@ export function formatDriveTerminalResult(result: DriveCageResult, call: DriveTe
     case "busy":
       return `Error: every drive sandbox stayed busy for ${DRIVE_TERMINAL_SLOT_WAIT_MS / 1000}s. Try again in a moment.`;
     case "aborted":
-      return ["[killed] Stopped by user.", ...receiptLines(receipt, driveName, true)].join("\n");
+      return [STOPPED, ...receiptLines(receipt, driveName, true)].join("\n");
     case "not_started":
       return notAccessible(driveName);
     case "exited":
@@ -232,18 +233,33 @@ function unhandled(outcome: never): never {
 // one workspace, pushes onto one drive. Explore lists nothing and runs at once.
 const turns = new Map<string, Promise<void>>();
 
-async function takeTurn<T>(side: string, task: () => Promise<T>): Promise<T> {
-  const turn = (turns.get(side) ?? Promise.resolve()).then(task);
+// Undefined when the signal fires before the task's turn: it leaves the queue at once and never runs. Once it
+// runs, the task handles the signal itself, so a stopped transfer still reports what it copied.
+function takeTurn<T>(side: string, task: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+  let state: "waiting" | "running" | "left" = "waiting";
+  const turn = (turns.get(side) ?? Promise.resolve()).then(() => {
+    if (state === "left") return undefined;
+    state = "running";
+    return task();
+  });
   const done = turn.then(
     () => undefined,
     () => undefined,
   );
   turns.set(side, done);
-  try {
-    return await turn;
-  } finally {
+  void done.then(() => {
     if (turns.get(side) === done) turns.delete(side);
-  }
+  });
+  return new Promise<T | undefined>((resolve, reject) => {
+    const leave = () => {
+      if (state !== "waiting") return;
+      state = "left";
+      resolve(undefined);
+    };
+    if (signal?.aborted) leave();
+    signal?.addEventListener("abort", leave, { once: true });
+    turn.then(resolve, reject).finally(() => signal?.removeEventListener("abort", leave));
+  });
 }
 
 export class DriveTerminalTool extends StructuredTool<typeof schema> {
@@ -292,7 +308,9 @@ Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a
       return { result, receipt: await this.receipt(mode, result, resolved.dir, before, startedAt) };
     };
     const side = mode === "pull" ? `pull:${this.workspaceDir}` : `push:${resolved.drive.id}`;
-    const { result, receipt } = mode === "explore" ? await run() : await takeTurn(side, run);
+    const turn = mode === "explore" ? await run() : await takeTurn(side, run, config?.signal);
+    if (!turn) return STOPPED;
+    const { result, receipt } = turn;
     return formatDriveTerminalResult(result, {
       driveName: resolved.drive.name,
       readOnly: mounts.readOnly,

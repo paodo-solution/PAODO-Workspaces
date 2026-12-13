@@ -495,3 +495,144 @@ describe("DriveTerminalTool", () => {
     expect(run).not.toHaveBeenCalled();
   });
 });
+
+describe("transfers taking turns", () => {
+  function wsDir(id: string): string {
+    const dir = path.join(ROOT, "workspaces", id);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  /** A sandbox whose runs end only when released, first started first released, recording each command. */
+  function gatedSandbox() {
+    const started: string[] = [];
+    const releases: Array<(r: DriveCageResult) => void> = [];
+    const run = vi.fn<IDriveSandbox["run"]>(async (_driveId, command, opts) => {
+      if (opts.signal?.aborted) return result({ outcome: "aborted", code: null });
+      started.push(String(command));
+      return new Promise<DriveCageResult>((resolve) => releases.push(resolve));
+    });
+    const release = (r = result()) => releases.shift()!(r);
+    return { sandbox: { run } as IDriveSandbox, started, release };
+  }
+
+  function writableDrive(name: string, ...workspaces: string[]) {
+    const drive = mods.store.createDrive(name, undefined, true);
+    for (const ws of workspaces) mods.store.connectDrive(drive.id, ws);
+    fs.mkdirSync(mods.store.resolveDriveDir(workspaces[0], name)!.dir, { recursive: true });
+    return drive;
+  }
+
+  it("runs one side's transfers one at a time, in the order they came", async () => {
+    writableDrive("docs", "ws1");
+    const { sandbox, started, release } = gatedSandbox();
+    const tool = new mods.DriveTerminalTool("ws1", wsDir("ws1"), sandbox);
+    const calls = ["p1", "p2", "p3"].map((command) => tool.invoke({ drive_name: "docs", command, mode: "pull" }));
+    await vi.waitFor(() => expect(started).toEqual(["p1"]));
+    await tick();
+    expect(started).toEqual(["p1"]);
+    release();
+    await vi.waitFor(() => expect(started).toEqual(["p1", "p2"]));
+    release();
+    await vi.waitFor(() => expect(started).toEqual(["p1", "p2", "p3"]));
+    release();
+    expect(await Promise.all(calls)).toHaveLength(3);
+  });
+
+  it("runs transfers on different sides at once", async () => {
+    writableDrive("docs", "ws1", "ws2");
+    writableDrive("other", "ws1");
+    const { sandbox, started, release } = gatedSandbox();
+    const ws1 = new mods.DriveTerminalTool("ws1", wsDir("ws1"), sandbox);
+    const ws2 = new mods.DriveTerminalTool("ws2", wsDir("ws2"), sandbox);
+    const calls = [
+      ws1.invoke({ drive_name: "docs", command: "pull ws1", mode: "pull" }),
+      ws2.invoke({ drive_name: "docs", command: "pull ws2", mode: "pull" }),
+      ws1.invoke({ drive_name: "docs", command: "push docs", mode: "push" }),
+      ws1.invoke({ drive_name: "other", command: "push other", mode: "push" }),
+    ];
+    await vi.waitFor(() => expect(started).toHaveLength(4));
+    for (let i = 0; i < 4; i++) release();
+    await Promise.all(calls);
+  });
+
+  it("queues pushes onto one drive from every workspace, each reporting its own files", async () => {
+    const drive = writableDrive("docs", "ws1", "ws2");
+    const dir = mods.store.resolveDriveDir("ws1", "docs")!.dir;
+    const { sandbox, started, release } = gatedSandbox();
+    const ws1 = new mods.DriveTerminalTool("ws1", wsDir("ws1"), sandbox);
+    const ws2 = new mods.DriveTerminalTool("ws2", wsDir("ws2"), sandbox);
+    const first = ws1.invoke({ drive_name: drive.id, command: "cp a", mode: "push" });
+    const second = ws2.invoke({ drive_name: drive.id, command: "cp b", mode: "push" });
+    await vi.waitFor(() => expect(started).toEqual(["cp a"]));
+    await tick();
+    expect(started).toEqual(["cp a"]);
+    fs.writeFileSync(path.join(dir, "a.md"), "a");
+    release();
+    await vi.waitFor(() => expect(started).toEqual(["cp a", "cp b"]));
+    fs.writeFileSync(path.join(dir, "b.md"), "b");
+    release();
+    expect(await first).toBe('Pushed 1 new file to drive "docs" (1B): a.md');
+    expect(await second).toBe('Pushed 1 new file to drive "docs" (1B): b.md');
+  });
+
+  it("lets the next transfer run after one whose sandbox threw", async () => {
+    writableDrive("docs", "ws1");
+    const run = vi
+      .fn<IDriveSandbox["run"]>()
+      .mockRejectedValueOnce(new Error("docker went away"))
+      .mockResolvedValueOnce(result({ stdout: Buffer.from("ok\n") }));
+    const tool = new mods.DriveTerminalTool("ws1", wsDir("ws1"), { run } as IDriveSandbox);
+    const first = tool.invoke({ drive_name: "docs", command: "p1", mode: "pull" });
+    const second = tool.invoke({ drive_name: "docs", command: "p2", mode: "pull" });
+    await expect(first).rejects.toThrow("docker went away");
+    expect(await second).toContain("ok");
+  });
+
+  it("answers a transfer stopped while it waits at once, starting no sandbox, and keeps the queue", async () => {
+    writableDrive("docs", "ws1", "ws2");
+    const { sandbox, started, release } = gatedSandbox();
+    const ws1 = new mods.DriveTerminalTool("ws1", wsDir("ws1"), sandbox);
+    const ws2 = new mods.DriveTerminalTool("ws2", wsDir("ws2"), sandbox);
+    const running = ws1.invoke({ drive_name: "docs", command: "long push", mode: "push" });
+    await vi.waitFor(() => expect(started).toEqual(["long push"]));
+    const stop = new AbortController();
+    const stopped = ws2.invoke({ drive_name: "docs", command: "stopped push", mode: "push" }, { signal: stop.signal });
+    const after = ws2.invoke({ drive_name: "docs", command: "next push", mode: "push" });
+    await tick();
+    stop.abort();
+    const outcome = await Promise.race([
+      stopped.then(
+        (text) => `resolved: ${text}`,
+        (err: Error) => `rejected: ${err.message}`,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500)),
+    ]);
+    expect(outcome).toBe("resolved: [killed] Stopped by user.");
+    expect(started).toEqual(["long push"]);
+    release();
+    await vi.waitFor(() => expect(started).toEqual(["long push", "next push"]));
+    release();
+    await Promise.all([running, after]);
+    expect(started).toEqual(["long push", "next push"]);
+  });
+
+  it("keeps a later transfer waiting for one still running after a waiter left", async () => {
+    writableDrive("docs", "ws1");
+    const { sandbox, started, release } = gatedSandbox();
+    const tool = new mods.DriveTerminalTool("ws1", wsDir("ws1"), sandbox);
+    const running = tool.invoke({ drive_name: "docs", command: "p1", mode: "pull" });
+    await vi.waitFor(() => expect(started).toEqual(["p1"]));
+    const stop = new AbortController();
+    const left = tool.invoke({ drive_name: "docs", command: "p2", mode: "pull" }, { signal: stop.signal });
+    stop.abort();
+    await left.catch(() => undefined);
+    const later = tool.invoke({ drive_name: "docs", command: "p3", mode: "pull" });
+    await tick();
+    expect(started).toEqual(["p1"]);
+    release();
+    await vi.waitFor(() => expect(started).toEqual(["p1", "p3"]));
+    release();
+    await Promise.all([running, later]);
+  });
+});

@@ -118,7 +118,7 @@ describe("buildWorkspacePromptInputs", () => {
     expect(drivesInfo).toContain("- scratch (id: scratch-id, read-only)"); // no description → no em dash
     expect(drivesInfo).not.toContain("scratch-id, read-only) —");
     expect(drivesInfo).toContain("drive_terminal");
-    expect(drivesInfo).toContain("downloads/ is disposable");
+    expect(drivesInfo).toContain("Pull into downloads/<drive-name>/");
   });
 
   // push is refused without a writable drive, so the block must not send the agent to it.
@@ -133,7 +133,6 @@ describe("buildWorkspacePromptInputs", () => {
     const mixed = buildWorkspacePromptInputs("ws1", dir).drivesInfo;
     expect(mixed).toContain("- out (id: out-id, writable)");
     expect(mixed).toContain("push mode copies your results in");
-    expect(mixed).toContain("After pushing a file to a drive, delete your local copy");
   });
 
   it("gathers AGENTS.md and drives independently in one call", () => {
