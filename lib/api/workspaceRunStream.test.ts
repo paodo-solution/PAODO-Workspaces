@@ -59,6 +59,25 @@ describe("apiConversationStream", () => {
     expect(response).toMatchObject({ content: "answer" });
   });
 
+  it("keeps only the final message in the aggregate, while streaming the earlier narration", async () => {
+    replayEvents.length = 0;
+    replayEvents.push(
+      { type: "token", content: "I'll read AGENTS.md now." },
+      { type: "tool_start", name: "file_read", id: "call_1", args: { file_path: "AGENTS.md" } },
+      { type: "tool_result", name: "file_read", id: "call_1", result: "# Notes" },
+      { type: "token", content: "Final answer." },
+      { type: "done" },
+    );
+
+    const events = await frames(apiConversationStream(req() as never, "ws-a", "conv-n"));
+
+    expect(events.filter((e) => e.type === "token").map((e) => e.content)).toEqual([
+      "I'll read AGENTS.md now.",
+      "Final answer.",
+    ]);
+    expect(events.find((e) => e.type === "response")).toMatchObject({ content: "Final answer." });
+  });
+
   it("exposes tool calls with args and pairs each result by id", async () => {
     replayEvents.length = 0;
     replayEvents.push(

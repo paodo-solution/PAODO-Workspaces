@@ -38,6 +38,8 @@ export function apiConversationStream(req: NextRequest, workspaceId: string, con
             send({ type: "reasoning", content: event.content });
             break;
           case "tool_start":
+            // The aggregate is the final answer: text written before a tool call belongs to an earlier step.
+            response = "";
             send({ type: "tool_start", name: event.name, ...(event.id ? { id: event.id } : {}), args: event.args });
             break;
           case "tool_result":

@@ -136,7 +136,7 @@ The response is a Server-Sent Events stream. Each `data:` frame has a `type`:
 - `token` / `reasoning` — the answer and the agent's thinking, streamed as they are produced
 - `tool_start` / `tool_result` — each tool call with its `args` and output (`id` pairs them)
 - `error` — the run failed, with a `code`
-- `response` — terminal aggregate: the whole answer in one frame, for non-streaming clients
+- `response` — terminal aggregate: the final answer in one frame, for non-streaming clients (text the agent wrote before a tool call is only in the `token` frames)
 - `done` — end of stream, carrying the `conversationId`
 
 Each call starts its own conversation, visible in the workspace UI. To thread calls together
