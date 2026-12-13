@@ -20,6 +20,8 @@ export interface ToolCallRecord {
   args: Record<string, unknown>;
   output: string;
   status: ToolStatus;
+  /** Never stored: the usage detail route adds the call's one-line summary, which names drives. */
+  summary?: string;
 }
 
 export interface RunErrorRecord {

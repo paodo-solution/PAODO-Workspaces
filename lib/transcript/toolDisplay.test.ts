@@ -9,6 +9,15 @@ describe("toolLabel", () => {
     expect(toolLabel("file_read")).toBe("Reading file");
     expect(toolLabel("some_new_tool")).toBe("some new tool");
   });
+
+  // explore can edit a writable drive, so its label claims neither reading nor writing.
+  it("labels drive_terminal by its mode", () => {
+    expect(toolLabel("drive_terminal", { mode: "explore" })).toBe("Running on drive");
+    expect(toolLabel("drive_terminal", {})).toBe("Running on drive");
+    expect(toolLabel("drive_terminal")).toBe("Running on drive");
+    expect(toolLabel("drive_terminal", { mode: "pull" })).toBe("Copying from drive");
+    expect(toolLabel("drive_terminal", { mode: "push" })).toBe("Copying to drive");
+  });
 });
 
 describe("toolArgSummary", () => {
@@ -28,6 +37,23 @@ describe("toolArgSummary", () => {
   it("renders call_agent as a target, with the action only when present", () => {
     expect(toolArgSummary("call_agent", { workspace: "sales" })).toBe("→ sales");
     expect(toolArgSummary("call_agent", { workspace: "sales", action: "summarize" })).toBe("→ sales · summarize");
+  });
+
+  it("renders drive_terminal as its drive, then its command", () => {
+    expect(toolArgSummary("drive_terminal", { drive_name: "Clients", command: "tree -L 2", mode: "pull" })).toBe(
+      "Clients · tree -L 2",
+    );
+    expect(toolArgSummary("drive_terminal", { command: "tree -L 2" })).toBe("tree -L 2");
+  });
+
+  // Agents pass a drive's id, which means nothing to a person; the server names it.
+  it("names the drive with the namer it is given", () => {
+    const args = { drive_name: "a808ecd5", command: "python3 hello.py" };
+    const names: Record<string, string> = { a808ecd5: "Supplier Invoices" };
+    expect(toolArgSummary("drive_terminal", args, (ref) => names[ref] ?? ref)).toBe(
+      "Supplier Invoices · python3 hello.py",
+    );
+    expect(toolArgSummary("drive_terminal", args)).toBe("a808ecd5 · python3 hello.py");
   });
 
   // An unmapped tool, or a mapped one whose argument is absent, contributes no summary line rather

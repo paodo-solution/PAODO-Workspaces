@@ -9,6 +9,14 @@ import { createLogger } from "@/lib/infra/logger";
 import { appErrorResponse } from "@/lib/api/errorResponse";
 import { ConversationNotFoundError } from "@/lib/operations/agent/errors";
 import { prepareWorkspaceChat } from "@/lib/operations/conversations/manage";
+import { driveDisplayName } from "@/lib/drives/store";
+import { toolArgSummary } from "@/lib/transcript/toolDisplay";
+
+/** A tool call's one-line summary, written here because naming a drive takes the server's drive list. */
+function withSummary(event: AgentEvent): AgentEvent {
+  if (event.type !== "tool_start") return event;
+  return { ...event, summary: toolArgSummary(event.name, event.args, driveDisplayName) };
+}
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -40,7 +48,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       deviceCheck.unref?.();
       const send = (event: AgentEvent) => {
         if (closed) return;
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(withSummary(event))}\n\n`));
       };
       const close = () => {
         if (closed) return;

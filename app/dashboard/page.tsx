@@ -9,7 +9,7 @@ import TopBar from "@/components/layout/TopBar";
 import { AsyncState } from "@/components/shared/AsyncState";
 import TokenUsageLine from "@/components/usage/TokenUsageLine";
 import { useDragResize } from "@/lib/client/hooks/useDragResize";
-import { toolLabel, toolArgSummary } from "@/lib/transcript/toolDisplay";
+import { toolLabel } from "@/lib/transcript/toolDisplay";
 import { uncachedInputTokens } from "@/lib/usage/tokenUsage";
 import {
   formatTokens,
@@ -113,7 +113,7 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
       <div className="flex items-center justify-between px-5 h-[45px] flex-none border-b border-border">
         <span className="font-semibold text-sm text-text-1 truncate flex items-center gap-2">
           {selected && selTool && <StatusDot status={selTool.status} />}
-          {selected ? toolLabel(selTool?.name ?? "") : session.workspaceName}
+          {selected ? toolLabel(selTool?.name ?? "", selTool?.args) : session.workspaceName}
         </span>
         <button onClick={onClose} className="text-text-3 hover:text-text-1 text-[16px] leading-none">
           ×
@@ -185,12 +185,8 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
                       >
                         <StatusDot status={tc.status} />
                         <span className="flex flex-col min-w-0 flex-1">
-                          <span className="text-xs font-mono text-primary">{toolLabel(tc.name)}</span>
-                          {toolArgSummary(tc.name, tc.args) && (
-                            <span className="text-2xs text-text-3 font-mono truncate">
-                              {toolArgSummary(tc.name, tc.args)}
-                            </span>
-                          )}
+                          <span className="text-xs font-mono text-primary">{toolLabel(tc.name, tc.args)}</span>
+                          {tc.summary && <span className="text-2xs text-text-3 font-mono truncate">{tc.summary}</span>}
                         </span>
                         {/* Same static dim-chevron affordance as the session rows. */}
                         <span className="flex-none text-text-3 text-sm leading-none opacity-40">›</span>

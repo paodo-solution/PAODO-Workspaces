@@ -170,7 +170,7 @@ describe("applyDiscreteEvent", () => {
     const event: AgentEvent = { type: "tool_start", name: "file_read", args: { file_path: "a.ts" } };
     expect(applyDiscreteEvent(start, event).messages).toEqual([
       { role: "assistant", content: "done reasoning", thinking: true },
-      { role: "tool_start", toolName: "file_read", toolSummary: "a.ts", toolDone: false },
+      { role: "tool_start", toolName: "file_read", toolLabel: "Reading file", toolSummary: "a.ts", toolDone: false },
     ]);
   });
 
@@ -178,7 +178,25 @@ describe("applyDiscreteEvent", () => {
   it("tool_start without a prior assistant turn just appends", () => {
     const event: AgentEvent = { type: "tool_start", name: "glob", args: { pattern: "*.ts" } };
     expect(applyDiscreteEvent(emptyTranscript(), event).messages).toEqual([
-      { role: "tool_start", toolName: "glob", toolSummary: "*.ts", toolDone: false },
+      { role: "tool_start", toolName: "glob", toolLabel: "Searching files", toolSummary: "*.ts", toolDone: false },
+    ]);
+  });
+
+  // The row's label comes from the call's arguments: a drive push says it writes to the drive.
+  it("tool_start labels a drive_terminal row by its mode", () => {
+    const event: AgentEvent = {
+      type: "tool_start",
+      name: "drive_terminal",
+      args: { drive_name: "Clients", command: "cp -r /workspace/out results", mode: "push" },
+    };
+    expect(applyDiscreteEvent(emptyTranscript(), event).messages).toEqual([
+      {
+        role: "tool_start",
+        toolName: "drive_terminal",
+        toolLabel: "Copying to drive",
+        toolSummary: "Clients · cp -r /workspace/out results",
+        toolDone: false,
+      },
     ]);
   });
 

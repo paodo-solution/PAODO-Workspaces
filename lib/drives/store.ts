@@ -82,6 +82,11 @@ export function getDrive(driveId: string): Drive | undefined {
   return listDrives().find((d) => d.id === driveId);
 }
 
+/** A drive's current name from the id or name an agent passed, for display; an unknown one stays as passed. */
+export function driveDisplayName(ref: string): string {
+  return getDrive(ref.trim())?.name ?? ref;
+}
+
 function saveConnections(
   connections: DriveConnection[],
   context: { operation: string; connectionId?: string; driveId?: string; workspaceId?: string },

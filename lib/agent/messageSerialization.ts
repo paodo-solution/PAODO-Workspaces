@@ -9,7 +9,8 @@ import {
   type ToolMessage,
 } from "@langchain/core/messages";
 import type { Message } from "@/lib/transcript/message";
-import { toolArgSummary } from "@/lib/transcript/toolDisplay";
+import { toolArgSummary, toolLabel } from "@/lib/transcript/toolDisplay";
+import { driveDisplayName } from "@/lib/drives/store";
 import { contentToText } from "@/lib/transcript/content";
 import { storedReasoning } from "./reasoningReplay";
 
@@ -101,13 +102,15 @@ export function messagesToTranscript(
         } else {
           if (text.trim()) out.push({ role: "assistant", content: text, thinking: true });
           for (const tc of toolCalls) {
+            const args = (tc.args ?? {}) as Record<string, unknown>;
             const idx =
               out.push({
                 role: "tool_start",
                 toolName: tc.name,
-                toolSummary: toolArgSummary(tc.name, (tc.args ?? {}) as Record<string, unknown>),
+                toolLabel: toolLabel(tc.name, args),
+                toolSummary: toolArgSummary(tc.name, args, driveDisplayName),
                 toolDone: true,
-                ...(options.toolDetail ? { toolInput: (tc.args ?? {}) as Record<string, unknown> } : {}),
+                ...(options.toolDetail ? { toolInput: args } : {}),
               }) - 1;
             if (tc.id) bubbleByCallId.set(tc.id, idx);
           }

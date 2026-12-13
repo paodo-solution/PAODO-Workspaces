@@ -1,5 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { HumanMessage, AIMessage, ToolMessage, SystemMessage } from "@langchain/core/messages";
+
+vi.mock("@/lib/drives/store", () => ({
+  driveDisplayName: (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref),
+}));
 import {
   serializeMessages,
   deserializeMessages,
@@ -85,6 +89,21 @@ describe("messagesToTranscript", () => {
     const plain = messagesToTranscript(messages)[1];
     expect(plain.toolInput).toBeUndefined();
     expect(plain.toolOutput).toBeUndefined();
+  });
+
+  // A reopened conversation labels a drive call by its mode and names the drive, as the live stream did.
+  it("labels a stored drive_terminal call from its arguments", () => {
+    const args = { drive_name: "a808ecd5", command: "cp -r reports /workspace/reports", mode: "pull" };
+    const messages = [
+      new HumanMessage("copy the reports"),
+      new AIMessage({ content: "", tool_calls: [{ id: "t1", name: "drive_terminal", args }] }),
+      new ToolMessage({ tool_call_id: "t1", content: "(no output)" }),
+    ];
+    expect(messagesToTranscript(messages)[1]).toMatchObject({
+      role: "tool_start",
+      toolLabel: "Copying from drive",
+      toolSummary: "Supplier Invoices · cp -r reports /workspace/reports",
+    });
   });
 
   // What a reopened conversation used to lose for every provider that is never sent its reasoning.

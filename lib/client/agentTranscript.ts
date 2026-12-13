@@ -3,7 +3,7 @@
 import type { AgentEvent } from "@/lib/agent/runner";
 import type { CallAgentMeta } from "@/lib/agent/tools/agentCall";
 import type { Message } from "@/lib/transcript/message";
-import { toolArgSummary } from "@/lib/transcript/toolDisplay";
+import { toolArgSummary, toolLabel } from "@/lib/transcript/toolDisplay";
 
 export type { Message };
 
@@ -72,15 +72,22 @@ export function upsertReasoningText(messages: Message[], content: string): Messa
   return [...messages, { role: "reasoning", content }];
 }
 
-// Marks the current assistant turn as "thinking" (so it renders collapsed once a tool runs)
-// and appends the live tool-status bubble.
-function appendToolStart(messages: Message[], name: string, args: Record<string, unknown>, id?: string): Message[] {
+// Collapses the current assistant turn into "thinking" and appends the live tool bubble. The server's `summary`
+// names drives, so it wins over one built here from the arguments.
+function appendToolStart(
+  messages: Message[],
+  name: string,
+  args: Record<string, unknown>,
+  id?: string,
+  summary?: string,
+): Message[] {
   const last = messages[messages.length - 1];
   const toolMsg: Message = {
     role: "tool_start",
     toolName: name,
     ...(id ? { toolCallId: id } : {}),
-    toolSummary: toolArgSummary(name, args),
+    toolLabel: toolLabel(name, args),
+    toolSummary: summary ?? toolArgSummary(name, args),
     toolDone: false,
   };
   if (last?.role === "assistant" && !last.thinking) {
@@ -167,7 +174,10 @@ export function applyDiscreteEvent(
 ): TranscriptState {
   switch (event.type) {
     case "tool_start":
-      return { ...state, messages: appendToolStart(state.messages, event.name, event.args, event.id) };
+      return {
+        ...state,
+        messages: appendToolStart(state.messages, event.name, event.args, event.id, event.summary),
+      };
     case "tool_link":
       return { ...state, messages: attachToolLink(state.messages, event.name, event.meta, event.id) };
     case "tool_result":

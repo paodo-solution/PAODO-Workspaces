@@ -70,7 +70,7 @@ const MessageRow = memo(function MessageRow({ m }: { m: Message }) {
           ) : (
             <span className="inline-block w-2 h-2 border-[1.5px] border-primary-2 border-t-transparent rounded-full animate-[tool-spin_0.7s_linear_infinite] align-middle mr-0.5" />
           )}{" "}
-          <b>{toolLabel(m.toolName ?? "")}</b>
+          <b>{m.toolLabel ?? toolLabel(m.toolName ?? "")}</b>
           {m.toolSummary && <span className="text-text-3"> {m.toolSummary}</span>}
         </div>
         {/* Same 8-char id the callee's conversation switcher shows, so the link matches. */}
