@@ -4,9 +4,10 @@ import fs from "fs";
 import path from "path";
 import { MAX_AGENTS_MD_BYTES } from "../infra/limits";
 import { createLogger } from "../infra/logger";
-import { getDrivesForWorkspace, formatDriveLine, isDriveWritable } from "@/lib/drives/store";
+import { getDrivesForWorkspace, formatDriveLine } from "@/lib/drives/store";
 import { listSecretMeta } from "../infra/security/workspaceSecretStore";
 import { getContainers, getStore } from "../infra/services";
+import { AGENTS_MD_TEMPLATE } from "../infra/workspace/scaffold";
 import { blockedHosts, enforcedDomains } from "../workspace/domain";
 
 const log = createLogger("promptContext");
@@ -41,7 +42,9 @@ function readAgentsMd(workspaceDir: string): string | undefined {
     const buf = Buffer.alloc(MAX_AGENTS_MD_BYTES);
     const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
     if (bytesRead === buf.length) return refuseAgentsMd(workspaceDir, "too_large");
-    return buf.toString("utf-8", 0, bytesRead).trim();
+    const content = buf.toString("utf-8", 0, bytesRead).trim();
+    // The scaffold's placeholder says nothing the agent can use.
+    return content === AGENTS_MD_TEMPLATE.trim() ? undefined : content;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "ENOENT") {
@@ -59,13 +62,10 @@ function readAgentsMd(workspaceDir: string): string | undefined {
 
 function buildRestrictedNetworkInfo(domains: string[]): string {
   if (domains.length === 0) {
-    return `# Internet access — RESTRICTED, NO ALLOWED DOMAIN
-Internet access is restricted to allowed domains, but none is set, so every host gets a proxy 403, package registries included. Don't retry; tell the user which exact host to add.`;
+    return "Internet access: restricted, with no host allowed yet: every request gets a proxy 403 only the user can lift.";
   }
-  return `# Internet access — RESTRICTED
-Only these hosts are reachable, matched exactly (subdomains and redirect targets like www. need their own entry):
-${domains.map((d) => `- ${d}`).join("\n")}
-Any other host, package registries included, gets a proxy 403. Don't retry it; tell the user which exact host to add.`;
+  return `Internet access: restricted to these exact hosts (a subdomain or redirect target needs its own entry); any other host gets a proxy 403 only the user can lift:
+${domains.map((d) => `- ${d}`).join("\n")}`;
 }
 
 // Always present, on, restricted or off: the agent should never guess its network access.
@@ -75,27 +75,17 @@ function buildNetworkInfo(workspaceId: string): string {
   const restricted = enabled ? enforcedDomains(ws?.domainAllowlist) : null;
   if (restricted) return buildRestrictedNetworkInfo(restricted);
   return enabled
-    ? `# Internet access
-This workspace has internet access. \`http_get\` fetches public URLs; \`apt_install\` installs system packages; \`npm\`/\`pip3\`/\`git\` work normally from execute_command.`
-    : `# Internet access — DISABLED
-This workspace has NO internet access. Its container has no network route out. \`http_get\` and \`apt_install\` are not available as tools. Any \`curl\`/\`wget\`/\`npm install\`/\`pip install\`/\`git clone\` against an external host from execute_command will fail immediately — do not retry them, they cannot succeed until the workspace owner re-enables internet access in the UI. Work only with what's already installed in the workspace — anything installed while internet access was on is still there, since the workspace is persistent.`;
+    ? "Internet access: on."
+    : "Internet access: off. The owner can turn it back on in the workspace settings.";
 }
 
 function buildDrivesInfo(workspaceId: string): string | undefined {
   const drives = getDrivesForWorkspace(workspaceId);
   if (!drives.length) return undefined;
   const list = drives.map(formatDriveLine).join("\n");
-  const anyWritable = drives.some(isDriveWritable);
-  const writing = anyWritable
-    ? `Read-only drives refuse any change. On a writable drive, push mode copies your results in from /workspace, and explore mode changes files in place (mv, rm, sed -i): immediate and final, with no history. A push ends with the files it added, overwrote or deleted on the drive; cp --update=none keeps existing ones.`
-    : "These drives are read-only for you: you cannot change their files, and push is refused.";
-  return `# Connected drives
-Your workspace is your local machine. Drives are shared spaces that other agents use too:
+  return `# Connected drives (drive_terminal)
 ${list}
-Work with a drive through drive_terminal, which runs a shell command with the drive as its current directory; start with \`tree -L 2\` in explore mode to see its layout. To work on files with your usual tools, copy them into your workspace in pull mode: cp, or jq and python3 to extract only what you need into /workspace.
-${writing}
-When handing work to another agent, pass the drive id and the file path — not the file contents.
-Pull into downloads/<drive-name>/ unless you need the files elsewhere.`;
+To hand work to another agent, pass the drive id and the path, not the content.`;
 }
 
 function buildSecretsInfo(workspaceId: string): string | undefined {
@@ -112,20 +102,17 @@ function buildSecretsInfo(workspaceId: string): string | undefined {
       return `- ${s.name} → ${s.domains.join(", ")}${note}`;
     })
     .join("\n");
-  return `# Available Secrets
-These are injected into your shell environment as opaque proxy tokens — use them directly and never print them. The credential proxy swaps in the real value only on outgoing HTTPS requests to the listed hosts, so reference the variable normally:
+  return `# Secrets
+Your environment holds placeholder tokens (don't print them); the proxy swaps in the real value only on HTTPS requests to these hosts:
 ${lines}
-Use clients that honour the standard proxy environment variables. Do not validate a secret's format locally. If a CLI rejects it before making a request, use that service's HTTPS API or SDK instead; the proxy can substitute the token only after a request is sent.`;
+Use clients that honour the proxy variables. One that checks a key's format locally rejects the placeholder: call the HTTPS API instead.`;
 }
 
-// Background tasks from earlier turns, so a later run can read or stop them and knows which ports are taken.
+// Only the count, the same one the app's badge shows: the agent runs `ps` when it needs the detail.
 function buildBackgroundTasksInfo(workspaceId: string): string | undefined {
-  const tasks = getContainers().listBackground(workspaceId);
-  if (!tasks.length) return undefined;
-  const lines = tasks.map((t) => `- ${t.taskId}: \`${t.command}\` → log: ${t.logFile}`).join("\n");
-  return `# Running background tasks
-These are processes running in your container right now:
-${lines}`;
+  const n = getContainers().listBackground(workspaceId).length;
+  if (!n) return undefined;
+  return `${n} background process${n === 1 ? " is" : "es are"} running in this workspace.`;
 }
 
 // Gathers everything per-workspace the system prompt needs. Pure read I/O; safe to call per request.

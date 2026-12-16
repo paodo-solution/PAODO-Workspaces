@@ -4,7 +4,8 @@ import fsSync from "fs";
 import path from "path";
 import { SKILLS_DIR } from "../../skills/store";
 
-const AGENTS_MD_TEMPLATE = `# Workspace Instructions
+/** Also read by the prompt builder, which leaves out an AGENTS.md nobody has edited yet. */
+export const AGENTS_MD_TEMPLATE = `# Workspace Instructions
 
 This is the master instructions file for the workspace agent.
 Add your project-specific rules, conventions, and context here.

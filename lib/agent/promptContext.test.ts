@@ -7,7 +7,9 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import type { Drive } from "@/lib/drives/store";
+import type { BackgroundTask } from "@/lib/infra/docker/backgroundTaskManager";
 import { MAX_AGENTS_MD_BYTES } from "@/lib/infra/limits";
+import { AGENTS_MD_TEMPLATE } from "@/lib/infra/workspace/scaffold";
 
 // Only the lookup is mocked, so the test owns which drives are connected; the line format and the access
 // check are the real ones (store.test.ts pins them).
@@ -25,9 +27,10 @@ vi.mock("../infra/security/workspaceSecretStore", () => ({
 // Controls the workspace's internetAccess flag that buildSecretsInfo (and buildNetworkInfo) read —
 // mocked so tests don't depend on the real on-disk workspace registry.
 const getWorkspace = vi.fn();
+const listBackground = vi.fn((): BackgroundTask[] => []);
 vi.mock("../infra/services", () => ({
   getStore: () => ({ getWorkspace: (id: string) => getWorkspace(id) }),
-  getContainers: () => ({ listBackground: () => [] }),
+  getContainers: () => ({ listBackground: () => listBackground() }),
 }));
 
 import { buildWorkspacePromptInputs } from "./promptContext";
@@ -57,6 +60,13 @@ describe("buildWorkspacePromptInputs", () => {
     fs.writeFileSync(path.join(dir, "AGENTS.md"), "\n  # House rules\nBe nice.\n  ");
     const { agentsContent } = buildWorkspacePromptInputs("ws1", dir);
     expect(agentsContent).toBe("# House rules\nBe nice.");
+  });
+
+  it("leaves out an AGENTS.md that still holds the new-workspace placeholder", () => {
+    fs.writeFileSync(path.join(dir, "AGENTS.md"), AGENTS_MD_TEMPLATE);
+    expect(buildWorkspacePromptInputs("ws1", dir).agentsContent).toBeUndefined();
+    fs.writeFileSync(path.join(dir, "AGENTS.md"), AGENTS_MD_TEMPLATE + "- Answer in French.\n");
+    expect(buildWorkspacePromptInputs("ws1", dir).agentsContent).toContain("Answer in French.");
   });
 
   it("leaves agentsContent undefined when AGENTS.md is missing", () => {
@@ -118,21 +128,35 @@ describe("buildWorkspacePromptInputs", () => {
     expect(drivesInfo).toContain("- scratch (id: scratch-id, read-only)"); // no description → no em dash
     expect(drivesInfo).not.toContain("scratch-id, read-only) —");
     expect(drivesInfo).toContain("drive_terminal");
-    expect(drivesInfo).toContain("Pull into downloads/<drive-name>/");
+    expect(drivesInfo).toContain("pass the drive id and the path, not the content");
   });
 
-  // push is refused without a writable drive, so the block must not send the agent to it.
-  it("speaks of pushing only when a connected drive is writable", () => {
-    getDrivesForWorkspace.mockReturnValue([drive("shared")]);
-    const readOnly = buildWorkspacePromptInputs("ws1", dir).drivesInfo;
-    expect(readOnly).toContain("read-only for you");
-    expect(readOnly).toContain("pull mode");
-    expect(readOnly).not.toContain("push mode copies");
-
+  // drive_terminal's own description explains the modes; the block only says which drive allows what.
+  it("leaves the modes to drive_terminal and gives each drive's access on its line", () => {
     getDrivesForWorkspace.mockReturnValue([drive("shared"), drive("out", undefined, "out-id", true)]);
     const mixed = buildWorkspacePromptInputs("ws1", dir).drivesInfo;
+    expect(mixed).toContain("- shared (id: shared-id, read-only)");
     expect(mixed).toContain("- out (id: out-id, writable)");
-    expect(mixed).toContain("push mode copies your results in");
+    expect(mixed).not.toMatch(/explore|pull|push/);
+  });
+
+  it("gives the agent only the count of background processes, the one the app's badge shows", () => {
+    expect(buildWorkspacePromptInputs("ws1", dir).backgroundTasksInfo).toBeUndefined();
+
+    listBackground.mockReturnValueOnce([
+      { taskId: "t1", pgid: 77, logFile: "/tmp/paodo-tasks/t1.output", command: "npm run dev", startedAt: 0 },
+    ]);
+    expect(buildWorkspacePromptInputs("ws1", dir).backgroundTasksInfo).toBe(
+      "1 background process is running in this workspace.",
+    );
+
+    listBackground.mockReturnValueOnce([
+      { taskId: "t1", pgid: 77, command: "npm run dev", startedAt: 0 },
+      { taskId: "pg-90", pgid: 90, command: "python3 -m http.server 8765", startedAt: 0 },
+    ]);
+    const { backgroundTasksInfo } = buildWorkspacePromptInputs("ws1", dir);
+    expect(backgroundTasksInfo).toBe("2 background processes are running in this workspace.");
+    expect(backgroundTasksInfo).not.toContain("npm run dev");
   });
 
   it("gathers AGENTS.md and drives independently in one call", () => {
@@ -148,8 +172,9 @@ describe("buildWorkspacePromptInputs", () => {
     listSecretMeta.mockReturnValue([{ name: "VERCEL_TOKEN", domains: ["api.vercel.com"], createdAt: "2026-01-01" }]);
     const { secretsInfo } = buildWorkspacePromptInputs("ws1", dir);
     expect(secretsInfo).toContain("VERCEL_TOKEN → api.vercel.com");
-    expect(secretsInfo).toContain("never print them");
-    expect(secretsInfo).toContain("before making a request");
+    expect(secretsInfo).toContain("don't print them");
+    expect(secretsInfo).toContain("honour the proxy variables");
+    expect(secretsInfo).toContain("call the HTTPS API instead");
   });
 
   it("omits secretsInfo entirely when internet access is off, even with secrets configured", () => {
@@ -172,21 +197,21 @@ describe("buildWorkspacePromptInputs", () => {
       domainAllowlist: { restricted: true, domains },
     });
 
-    it("lists the allowed hosts and tells the agent to name a refused host instead of retrying", () => {
+    it("lists the allowed hosts, how they match, and that only the user can open another", () => {
       getWorkspace.mockReturnValue(restricted(["api.vercel.com", "registry.npmjs.org"]));
       const { networkInfo } = buildWorkspacePromptInputs("ws1", dir);
-      expect(networkInfo).toContain("# Internet access — RESTRICTED");
+      expect(networkInfo).toContain("Internet access: restricted to these exact hosts");
       expect(networkInfo).toContain("- api.vercel.com\n- registry.npmjs.org");
-      expect(networkInfo).toContain("matched exactly");
-      expect(networkInfo).toContain("tell the user which exact host to add");
+      expect(networkInfo).toContain("a subdomain or redirect target needs its own entry");
+      expect(networkInfo).toContain("proxy 403 only the user can lift");
     });
 
     it("tells the agent every host is refused while the list is empty", () => {
       getWorkspace.mockReturnValue(restricted([]));
       const { networkInfo } = buildWorkspacePromptInputs("ws1", dir);
-      expect(networkInfo).toContain("# Internet access — RESTRICTED, NO ALLOWED DOMAIN");
-      expect(networkInfo).toContain("every host gets a proxy 403");
-      expect(networkInfo).not.toContain("This workspace has internet access.");
+      expect(networkInfo).toBe(
+        "Internet access: restricted, with no host allowed yet: every request gets a proxy 403 only the user can lift.",
+      );
     });
 
     it("keeps the open-internet text while a kept list isn't restricted", () => {
@@ -195,13 +220,14 @@ describe("buildWorkspacePromptInputs", () => {
         domainAllowlist: { restricted: false, domains: ["a.com"] },
       });
       const { networkInfo } = buildWorkspacePromptInputs("ws1", dir);
-      expect(networkInfo).toContain("This workspace has internet access.");
-      expect(networkInfo).not.toContain("RESTRICTED");
+      expect(networkInfo).toBe("Internet access: on.");
     });
 
     it("keeps the disabled text when internet is off, whatever the allowlist says", () => {
       getWorkspace.mockReturnValue({ ...restricted(["api.vercel.com"]), internetAccess: false });
-      expect(buildWorkspacePromptInputs("ws1", dir).networkInfo).toContain("# Internet access — DISABLED");
+      expect(buildWorkspacePromptInputs("ws1", dir).networkInfo).toBe(
+        "Internet access: off. The owner can turn it back on in the workspace settings.",
+      );
     });
 
     it("marks a secret whose host the allowlist omits", () => {

@@ -15,15 +15,15 @@ function text(msg: ReturnType<typeof buildSystemPrompt>): string {
 describe("buildSystemPrompt", () => {
   it("always includes the static environment instructions", () => {
     const out = text(buildSystemPrompt("ws1", NO_CACHE));
-    expect(out).toContain("# Environment");
-    expect(out).toContain("ws1"); // workspace name line
+    expect(out).toContain("You are the agent of a PAODO workspace");
+    expect(out).toContain("Workspace: ws1 · Today: ");
   });
 
   it("renders the display name verbatim (not derived from a path)", () => {
     // The directory is keyed by an opaque id, so the name is passed in directly; deriving it from a
     // path's basename could never yield a value with a space.
     const out = text(buildSystemPrompt("Invoice Agent", NO_CACHE));
-    expect(out).toContain("Workspace name: Invoice Agent");
+    expect(out).toContain("Workspace: Invoice Agent");
   });
 
   it("renders every dynamic piece passed in (AGENTS.md, drives, secrets)", () => {
@@ -34,7 +34,7 @@ describe("buildSystemPrompt", () => {
         secretsInfo: "# Available Secrets\n- TOKEN → example.com",
       }),
     );
-    expect(out).toContain("# House rules");
+    expect(out).toContain("# /workspace/AGENTS.md\n# House rules");
     expect(out).toContain("# Connected drives");
     expect(out).toContain("# Available Secrets");
   });
