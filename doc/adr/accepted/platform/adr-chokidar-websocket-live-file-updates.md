@@ -12,7 +12,7 @@ Next.js API routes cannot push events to the browser on their own; they are stat
 
 A custom Node.js server (`server.ts`) handles `/ws` upgrades itself, after a host, origin and credential check, and leaves every other upgrade to Next.js. The WebSocket shares the app's port, and each socket joins one workspace's broadcast group.
 
-The first socket to join a workspace starts a chokidar watcher on its directory; the watcher stops after a short grace period once the last socket leaves. The watcher batches events into `files_changed` and `files_deleted` messages, re-checks deletions to tell a move from a delete, and skips the echo of a file the user just saved in the UI. Agent file tools also broadcast `files_changed` directly, so their writes appear without waiting for the watcher.
+The first socket to join a workspace starts a chokidar watcher on its directory; the watcher stops after a short grace period once the last socket leaves. The watcher batches events into `files_changed` and `files_deleted` messages, re-checks deletions to tell a move from a delete, and skips the echo of a file the user just saved in the UI. The agent writes through its shell, so its changes reach the UI through the watcher like any other.
 
 The connection registry lives on the Node.js `global` object so it survives hot reloads (see [global-object-hot-reload-survival](adr-global-object-hot-reload-survival.md)).
 

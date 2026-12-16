@@ -1,4 +1,4 @@
-// Every system-prompt path gathers AGENTS.md and the drives block here, so none can miss drive instructions.
+// Gathers every per-workspace block of the system prompt, so no prompt path can miss one.
 
 import fs from "fs";
 import path from "path";

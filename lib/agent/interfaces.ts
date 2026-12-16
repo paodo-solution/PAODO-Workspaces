@@ -13,18 +13,12 @@ export interface ExecResult {
   truncated?: boolean;
 }
 
-export interface ExecRunner {
-  exec(cmd: string[], opts?: { stdin?: string }): Promise<ExecResult>;
-}
-
-export interface PrivilegedRunner extends ExecRunner {
+/** apt_install's root channel; every other command goes through StreamingExecFn as `dev`. */
+export interface PrivilegedRunner {
   execAsRoot(cmd: string[]): Promise<ExecResult>;
 }
 
-// Backward-compat alias. ensureRunning removed — no tool ever calls it directly.
-export type ContainerRunner = PrivilegedRunner;
-
-// Per-chunk streaming executor for tools needing live output, kept separate from ContainerRunner.
+// Per-chunk streaming executor for tools needing live output.
 // signal aborts the in-container process group (real kill), not just the host-side exec client.
 export type StreamingExecFn = (
   cmd: string[],

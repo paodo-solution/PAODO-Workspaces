@@ -21,7 +21,7 @@ export const STRIPPABLE_TOOLS = new Set<string>(["file_read", "glob", "list_dire
 const KEEP_RECENT = 6;
 
 const COMPACT_PROMPT = `Summarize the conversation so far into a dense brief that will REPLACE the history above.
-Capture: the overall goal, what has been done, key findings and decisions, and the current state (including any in-progress checklist/todos).
+Capture: the overall goal, what has been done, key findings and decisions, and the current state (including any in-progress checklist).
 Be information-dense and concrete — names, ids, paths, numbers. Do not omit anything needed to continue. Do not attempt any tool calls; respond with the summary only.`;
 
 // Builds a tool_call_id -> tool name map by scanning AIMessage.tool_calls, so a ToolMessage

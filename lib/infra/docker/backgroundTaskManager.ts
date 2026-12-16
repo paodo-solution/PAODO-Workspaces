@@ -53,7 +53,7 @@ export class BackgroundTaskManager {
     return this.list(workspaceId);
   }
 
-  /** Rescans without killing anything, so a UI read stays side-effect-free. */
+  /** Rescans without killing anything: the reaper alone owns the cap. */
   async listLive(workspaceId: string): Promise<BackgroundTask[]> {
     const live = await this.scan(workspaceId);
     if (!live) return this.list(workspaceId);

@@ -16,7 +16,7 @@ import type {
 import { sendToWorkspace } from "../infra/realtime/wsHub";
 import { createLogger } from "../infra/logger";
 import type { ToolStatus } from "@/lib/usage/types";
-import type { CallAgentMeta } from "./tools/externalAgent";
+import type { ExternalAgentMeta } from "./tools/externalAgent";
 import {
   refusalMessage,
   streamModelTurn,
@@ -60,9 +60,9 @@ export type AgentEvent =
   | { type: "tool_start"; name: string; id?: string; args: Record<string, unknown> }
   // external_agent call only: emitted mid-run, the moment the callee's conversation is created, so the
   // caller shows the "View session" deep-link while the callee is still working (not just at end).
-  | { type: "tool_link"; name: string; id?: string; meta: CallAgentMeta }
+  | { type: "tool_link"; name: string; id?: string; meta: ExternalAgentMeta }
   // `meta` is set only for an external_agent call: a deep-link to the callee's persisted session.
-  | { type: "tool_result"; name: string; id?: string; result: string; meta?: CallAgentMeta }
+  | { type: "tool_result"; name: string; id?: string; result: string; meta?: ExternalAgentMeta }
   | { type: "error"; message: string; code?: AgentErrorCode }
   // The run is alive but waiting on a provider's rate limit. Transient: it exists so a paced run
   // reads as slow rather than frozen, and it is replaced by the next real event, never kept.

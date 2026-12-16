@@ -83,7 +83,6 @@ describe("service injection", () => {
     // Mirrors how buildTools derives a PrivilegedRunner from the container manager.
     const tool = new AptInstallTool(
       {
-        exec: (cmd, opts) => getContainers().exec(wsId, ws.dir, cmd, opts),
         execAsRoot: (cmd) => getContainers().execAsRoot(wsId, ws.dir, cmd),
       },
       () => {},

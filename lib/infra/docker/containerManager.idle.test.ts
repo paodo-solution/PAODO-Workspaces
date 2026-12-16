@@ -69,7 +69,7 @@ describe("task-aware idle reaping", () => {
   it("nested runs keep it warm until the last one ends", async () => {
     const { mgr, cmdCalls } = makeManager(() => "");
     mgr.noteRunStart("ws1");
-    mgr.noteRunStart("ws1"); // a call_agent sub-run on the same workspace
+    mgr.noteRunStart("ws1"); // an external_agent sub-run on the same workspace
     mgr.noteRunEnd("ws1");
     await vi.advanceTimersByTimeAsync(IDLE_MS * 2);
     expect(stopped(cmdCalls)).toBe(false); // one run still active

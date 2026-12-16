@@ -27,16 +27,16 @@ type Input = z.infer<typeof schema>;
 type CallInput = { workspace: string; skill: string; args: Record<string, unknown> };
 
 /** Deep-link target for the callee's persisted session — the callee's workspace + conversation. */
-export interface CallAgentMeta {
+export interface ExternalAgentMeta {
   conversationId: string;
   workspaceId: string;
   workspaceName: string;
 }
 
 /** What runCall/callWithMeta return: the model-facing string plus optional UI link metadata. */
-export interface CallAgentResult {
+export interface ExternalAgentResult {
   result: string;
-  meta?: CallAgentMeta;
+  meta?: ExternalAgentMeta;
 }
 
 export class ExternalAgentTool extends StructuredTool<typeof schema> {
@@ -72,9 +72,9 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
   // `onLink` fires as soon as that conversation exists. The runner passes raw args, so they are checked here.
   readonly callWithMeta = (
     input: Record<string, unknown>,
-    onLink?: (meta: CallAgentMeta) => void,
+    onLink?: (meta: ExternalAgentMeta) => void,
     callerSignal?: AbortSignal,
-  ): Promise<CallAgentResult> => {
+  ): Promise<ExternalAgentResult> => {
     const parsed = schema.safeParse(input);
     if (!parsed.success) {
       const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
@@ -85,9 +85,9 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
 
   private async run(
     input: Input,
-    onLink?: (meta: CallAgentMeta) => void,
+    onLink?: (meta: ExternalAgentMeta) => void,
     callerSignal?: AbortSignal,
-  ): Promise<CallAgentResult> {
+  ): Promise<ExternalAgentResult> {
     if (input.action === "list") {
       return { result: await listConnectedAgents(this.callerWorkspaceId, this.store, this.loadSkillsFn) };
     }
@@ -99,11 +99,11 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
   private handleFailedResult(
     code: string,
     message: string,
-    meta: CallAgentMeta | undefined,
+    meta: ExternalAgentMeta | undefined,
     workspace: string,
     retryKey: string,
     maxInputRetries: number,
-  ): CallAgentResult {
+  ): ExternalAgentResult {
     if (code === "INPUT_VALIDATION_ERROR") {
       const failures = (this.inputFailures.get(retryKey) ?? 0) + 1;
       this.inputFailures.set(retryKey, failures);
@@ -159,22 +159,25 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
     return { result: `Error (${code}): ${message}`, meta };
   }
 
-  private cancelledResult(workspace: string, skill: string, meta?: CallAgentMeta): CallAgentResult {
+  private cancelledResult(workspace: string, skill: string, meta?: ExternalAgentMeta): ExternalAgentResult {
     this.log.info(
       { callerWorkspaceId: this.callerWorkspaceId, callee: workspace, skill },
-      "call_agent cancelled by caller",
+      "external_agent cancelled by caller",
     );
     return { result: `Error (CANCELLED): call to "${workspace}" was cancelled.`, meta };
   }
 
   private async runCall(
     { workspace, skill, args }: CallInput,
-    onLink?: (meta: CallAgentMeta) => void,
+    onLink?: (meta: ExternalAgentMeta) => void,
     callerSignal?: AbortSignal,
-  ): Promise<CallAgentResult> {
+  ): Promise<ExternalAgentResult> {
     const callee = this.store.getWorkspaceByName(workspace);
     if (!callee) {
-      this.log.warn({ callerWorkspaceId: this.callerWorkspaceId, callee: workspace }, "call_agent target not found");
+      this.log.warn(
+        { callerWorkspaceId: this.callerWorkspaceId, callee: workspace },
+        "external_agent target not found",
+      );
       return { result: `Error: workspace "${workspace}" not found.` };
     }
 
@@ -188,7 +191,7 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
       };
     }
 
-    this.log.debug({ callerWorkspaceId: this.callerWorkspaceId, callee: workspace, skill }, "call_agent start");
+    this.log.debug({ callerWorkspaceId: this.callerWorkspaceId, callee: workspace, skill }, "external_agent start");
 
     try {
       const result = await executeSkill(callee.id, this.callerWorkspaceId, skill, args, {
@@ -223,7 +226,7 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
             code: result.code,
             agentError: result.message,
           },
-          "call_agent failed",
+          "external_agent failed",
         );
         return this.handleFailedResult(result.code, result.message, meta, workspace, retryKey, maxInputRetries);
       }
@@ -233,7 +236,7 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
       const output = JSON.stringify(result.output, null, 2);
       this.log.debug(
         { callerWorkspaceId: this.callerWorkspaceId, callee: workspace, skill, responseChars: output.length },
-        "call_agent done",
+        "external_agent done",
       );
       const truncated =
         output.length > MAX_RESPONSE_CHARS
@@ -247,14 +250,14 @@ export class ExternalAgentTool extends StructuredTool<typeof schema> {
       }
       this.log.error(
         {
-          event: "call_agent_unexpected_failure",
+          event: "external_agent_unexpected_failure",
           outcome: "tool_error_returned",
           err,
           callerWorkspaceId: this.callerWorkspaceId,
           callee: workspace,
           skill,
         },
-        "call_agent failed",
+        "external_agent failed",
       );
       return { result: toolError(err) };
     }

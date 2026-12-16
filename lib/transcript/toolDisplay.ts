@@ -23,7 +23,7 @@ interface ToolPresenter {
 
 const text = (value: unknown): string => String(value ?? "");
 
-/** Tools whose result links to the callee's conversation; call_agent is external_agent in older conversations. */
+/** Tools whose result links to the callee's conversation; external_agent was call_agent in older conversations. */
 export const CALLEE_LINK_TOOLS: ReadonlySet<string> = new Set(["external_agent", "call_agent"]);
 
 // Typed by the tool's own modes, so a new mode without a label fails the type check.

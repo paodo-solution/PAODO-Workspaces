@@ -46,8 +46,8 @@ export async function readFileEntry(rootDir: string, relPath: string): Promise<C
   return classifyBuffer(bytes);
 }
 
-// 0-based `offset` and a line count, so `{ offset: 49, limit: 50 }` is editor lines 50–99. Same terms as
-// the agent's fileRead tool, so API and agent callers can't mix them up.
+// 0-based `offset` and a line count, so `{ offset: 49, limit: 50 }` is editor lines 50–99. The public API's
+// terms: `paodo file cat` and every client pass them as is.
 export interface LineRange {
   offset: number;
   limit?: number;

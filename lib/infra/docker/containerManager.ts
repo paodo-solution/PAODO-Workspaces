@@ -984,7 +984,7 @@ export class ContainerManager implements IContainerManager {
   }
 
   // Re-arm the idle reaper for every running container after a restart (in-memory timers are lost).
-  // scheduleReaper's reconcile recovers each task's cap from its .started file and reaps as needed.
+  // scheduleReaper's reconcile rescans with `ps`, whose elapsed times keep each process's 24 h cap counting.
   async resumeIdleReapers(): Promise<void> {
     const r = await this.docker.cmd("ps", "--filter", `name=^${CONTAINER_PREFIX}`, "--format", "{{.Names}}");
     if (r.code !== 0) {

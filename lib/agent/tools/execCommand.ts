@@ -31,8 +31,6 @@ function stderrTail(output: ExecOutput): string {
   return output.stderrText().trimEnd().split("\n").slice(-EGRESS_TAIL_LINES).join("\n");
 }
 
-// Maps known stderr signatures to actionable user guidance appended to the tool result.
-// Returns "" when stderr is empty so callers can filter it out cleanly.
 // Past this many processes the note gives a count rather than every command line.
 const MAX_LISTED_BACKGROUND = 10;
 
@@ -45,6 +43,8 @@ function describeBackground(tasks: { command: string; pgids: number[] }[]): stri
   return `Running in the background now: ${listed.join("; ")}${more}.`;
 }
 
+// Maps known stderr signatures to actionable user guidance appended to the tool result.
+// Returns "" when stderr is empty so callers can filter it out cleanly.
 function diagnoseStderr(stderr: string): string {
   const trimmed = stderr.trim();
   if (!trimmed) return "";

@@ -11,7 +11,6 @@ function makeRunner(results: Partial<Record<string, ExecResult>> = {}) {
   const calls: string[][] = [];
   const recorded: string[][] = [];
   const runner: PrivilegedRunner = {
-    exec: async () => OK,
     execAsRoot: async (cmd) => {
       calls.push(cmd);
       return results[cmd[1] ?? ""] ?? OK;
@@ -58,7 +57,6 @@ describe("apt_install discards what it downloaded", () => {
     const calls: string[][] = [];
     const record = () => {};
     const runner: PrivilegedRunner = {
-      exec: async () => OK,
       execAsRoot: async (cmd) => {
         calls.push(cmd);
         if (cmd[0] === "/bin/sh") throw new Error("docker exec failed");
@@ -136,7 +134,6 @@ describe("apt_install records what a rebuilt container must reinstall", () => {
   it("finishes recording before the download cache is cleaned", async () => {
     const order: string[] = [];
     const runner: PrivilegedRunner = {
-      exec: async () => OK,
       execAsRoot: async (cmd) => {
         if (cmd[0] === "/bin/sh") order.push("cleanup");
         return OK;

@@ -8,9 +8,9 @@ Complex services benefit from specialized agents that delegate work to other wor
 
 ## Decision
 
-Implement a directed, acyclic agent network where calls are routed through the platform server (`call_agent` tool). Each call invokes the callee with a fresh conversation context. Acyclicity is enforced both client-side (UI rejects the connection on draw) and server-side (`saveGraph` throws on cycle detection). A graph editor lets users define allowed connections.
+Implement a directed, acyclic agent network where calls are routed through the platform server (`external_agent` tool). Each call invokes the callee with a fresh conversation context. Acyclicity is enforced both client-side (UI rejects the connection on draw) and server-side (`saveGraph` throws on cycle detection). A graph editor lets users define allowed connections.
 
-Calls are typed skill invocations, not free-form messages. A workspace declares skills in `.skills/*.json`, each with JSON Schema input and output; one without skills is not callable. Callers discover them with `list_agents`. `executeSkill` enforces the contract:
+Calls are typed skill invocations, not free-form messages. A workspace declares skills in `.skills/*.json`, each with JSON Schema input and output; one without skills is not callable. Callers discover them with `external_agent`'s `list` action. `executeSkill` enforces the contract:
 
 1. Authorize: the graph edge is the only caller identity.
 2. Validate input before the callee runs; a rejected call creates no conversation.

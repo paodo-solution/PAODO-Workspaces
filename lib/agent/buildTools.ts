@@ -32,7 +32,6 @@ import type { AgentConfig, PrivilegedRunner, StreamingExecFn } from "./interface
 
 function makeContainerRunner(workspaceId: string, workspaceDir: string, containers: IContainerExec): PrivilegedRunner {
   return {
-    exec: (cmd, opts) => containers.exec(workspaceId, workspaceDir, cmd, opts),
     execAsRoot: (cmd) => containers.execAsRoot(workspaceId, workspaceDir, cmd),
   };
 }
