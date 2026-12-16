@@ -9,20 +9,10 @@ import { applyCompaction, type CompactLevel } from "./compact";
 import { classifyToolStatus } from "./toolUtils";
 import type { PostDispatchFn } from "./interfaces";
 import { ExecCommandTool } from "./tools/execCommand";
-import { StopTaskTool } from "./tools/stopTask";
 import { AptInstallTool } from "./tools/aptInstall";
-import { FileReadTool } from "./tools/fileRead";
-import { FileEditTool } from "./tools/fileEdit";
-import { FileWriteTool } from "./tools/fileWrite";
-import { TodoWriteTool } from "./tools/todoWrite";
 import { CompactContextTool } from "./tools/compactContext";
-import { WebFetchTool } from "./tools/webFetch";
-import { GlobTool } from "./tools/glob";
-import { ListDirectoryTool } from "./tools/listDirectory";
-import { AgentCallTool } from "./tools/agentCall";
-import { ListAgentsTool } from "./tools/listAgents";
+import { ExternalAgentTool } from "./tools/externalAgent";
 import { WorkspaceHistoryTool } from "./tools/workspaceHistory";
-import { WorkspaceRestoreTool } from "./tools/workspaceRestore";
 import { driveToolset } from "./driveToolset";
 import { isCaller } from "@/lib/agent/graph";
 import { defaultContainerManager } from "../infra/docker/defaultContainerManager";
@@ -118,10 +108,10 @@ export function buildTools(
   const egressPolicy = () => store.getWorkspace(workspaceId);
 
   const tools = [
+    // The one general tool: reading, writing, editing, searching, fetching and stopping tasks all go through it.
     new ExecCommandTool(streamExec, backgroundExec, broadcast, config, workspaceDir, openOutputSink, egressPolicy),
-    new StopTaskTool(workspaceId, containers),
-    // apt_install and http_get need a route out. Dropped from the bound list rather than left to
-    // error, so the model cannot even attempt them when the workspace has no network.
+    // apt_install needs a route out. Dropped from the bound list rather than left to error, so the
+    // model cannot even attempt it when the workspace has no network.
     ...(config.internetAccess
       ? [
           new AptInstallTool(
@@ -134,22 +124,11 @@ export function buildTools(
           ),
         ]
       : []),
-    new FileReadTool(runner),
-    new FileEditTool(runner, workspaceDir, broadcast),
-    new FileWriteTool(runner, workspaceDir, broadcast),
-    new TodoWriteTool(workspaceId),
     new CompactContextTool(),
-    ...(config.internetAccess ? [new WebFetchTool(runner, egressPolicy)] : []),
-    new GlobTool(runner),
-    new ListDirectoryTool(runner),
+    // Its restore is a signal: the handler below applies it against the platform versioning.
     new WorkspaceHistoryTool(workspaceId, workspaceDir, versioning),
-    // Signal-only: the runner performs the restore against the platform versioning (runner.ts).
-    new WorkspaceRestoreTool(),
-    // Calling tools go only to a caller (a workspace with outgoing edges), so a pure
-    // callee never receives call_agent/list_agents.
-    ...(isCaller(workspaceId)
-      ? [new AgentCallTool(workspaceId, store, containers, config), new ListAgentsTool(workspaceId, store)]
-      : []),
+    // Only a caller (a workspace with outgoing edges) gets it, so a pure callee never sees external_agent.
+    ...(isCaller(workspaceId) ? [new ExternalAgentTool(workspaceId, store, containers, config)] : []),
     ...drives,
   ];
 
@@ -164,9 +143,9 @@ export function buildTools(
 // free so it is directly testable, and each handler catches its own errors per the PostDispatchFn contract.
 export function buildSignalHandlers(): Record<string, PostDispatchFn> {
   return {
-    workspace_restore: async (args, resultStr, ctx) => {
-      const target = (args as { sha?: string }).sha;
-      if (target && classifyToolStatus(resultStr) === "ok" && ctx.versioning) {
+    workspace_history: async (args, resultStr, ctx) => {
+      const { sha: target, restore } = args as { sha?: string; restore?: boolean };
+      if (restore === true && target && classifyToolStatus(resultStr) === "ok" && ctx.versioning) {
         try {
           const ok = await ctx.versioning.restore(ctx.workspaceId, ctx.workspaceDir, target);
           if (ok) ctx.notify({ type: "snapshot_restored", sha: target });

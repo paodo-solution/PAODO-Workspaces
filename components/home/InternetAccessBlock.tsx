@@ -1,4 +1,4 @@
-// Internet-access toggle: off blocks http_get, apt_install and all shell egress at the network layer. State
+// Internet-access toggle: off blocks apt_install and all shell egress at the network layer. State
 // is shared with EnvVarsBlock via useWorkspaceInternetAccess.
 "use client";
 
@@ -64,7 +64,7 @@ export default function InternetAccessBlock({
 
       {!enabled && (
         <p className="m-0 text-xs text-text-3">
-          This workspace&apos;s container has no network route to the internet. apt/pip/npm installs, http_get, and
+          This workspace&apos;s container has no network route to the internet. apt/pip/npm installs, web requests, and
           configured secret-domain access are all blocked. Safe to leave the agent running unattended.
         </p>
       )}

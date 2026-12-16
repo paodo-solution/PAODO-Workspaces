@@ -2,6 +2,7 @@
 // config, and the combined AgentConfig consumed by buildTools and the runner.
 import type { BaseMessage } from "@langchain/core/messages";
 import type { IWorkspaceVersionRestorer, OutputSink } from "../infra/interfaces";
+import type { BackgroundStart } from "../infra/docker/backgroundTaskManager";
 import type { ReasoningEffort } from "../models/llmSelection";
 import type { ModelGateway } from "./modelGateway";
 
@@ -31,9 +32,9 @@ export type StreamingExecFn = (
   opts: { onStdout: (chunk: string) => void; onStderr: (chunk: string) => void; signal?: AbortSignal },
 ) => Promise<{ code: number | null }>;
 
-// Launches a command detached from the exec kill path (dev servers), returning a taskId + log path.
+// Launches a command detached from the exec kill path (dev servers), returning its taskId, log and pgid.
 // Separate from StreamingExecFn so the streaming/timeout machinery never touches this path.
-export type BackgroundExecFn = (command: string) => Promise<{ taskId: string; logFile: string }>;
+export type BackgroundExecFn = (command: string) => Promise<BackgroundStart>;
 
 // Opens a sink for one command's over-cap output. Called lazily — only once a command has already
 // blown the inline cap, so the common case never spawns the extra process this needs.
@@ -80,8 +81,8 @@ export interface PostDispatchContext {
   log: { warn(obj: object, msg: string): void; debug(obj: object, msg: string): void };
 }
 
-// Called after every settled tool turn for any tool with a side-effect (workspace_restore's git
-// reset, compact_context's rewrite). Errors should be caught and logged inside the handler.
+// Called after every settled tool turn for any tool with a side-effect (workspace_history's restore,
+// compact_context's rewrite). Errors should be caught and logged inside the handler.
 export type PostDispatchFn = (
   args: Record<string, unknown>,
   resultStr: string,

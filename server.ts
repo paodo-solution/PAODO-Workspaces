@@ -33,7 +33,6 @@ import {
   WORKSPACE_SECRET_VAULT_ROOT,
   assertSecretStorageSeparated,
 } from "./lib/infra/security/secretVaultPaths";
-import { setTodos } from "./lib/todos/store";
 import { loadIndex } from "./lib/conversations/store";
 import { addConnection, removeConnection, getConnectionCount } from "./lib/infra/realtime/wsHub";
 import { ensureWatcher, stopWatcher, markSelfWrite, stopAllWatchers } from "./lib/infra/workspace/watcher";
@@ -219,7 +218,6 @@ wss.on(
     connections: { add: addConnection, remove: removeConnection, count: getConnectionCount },
     loadConversations: loadIndex,
     watcher: { ensure: ensureWatcher, stop: stopWatcher, markSelfWrite },
-    clearTodos: (workspaceId) => setTodos(workspaceId, []),
     log,
   }),
 );

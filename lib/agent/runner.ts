@@ -16,7 +16,7 @@ import type {
 import { sendToWorkspace } from "../infra/realtime/wsHub";
 import { createLogger } from "../infra/logger";
 import type { ToolStatus } from "@/lib/usage/types";
-import type { CallAgentMeta } from "./tools/agentCall";
+import type { CallAgentMeta } from "./tools/externalAgent";
 import {
   refusalMessage,
   streamModelTurn,
@@ -58,10 +58,10 @@ export type AgentEvent =
   // The provider's tool_call id, pairing tool_link/tool_result with the bubble tool_start opened —
   // which `name` cannot do for parallel calls to one tool. Consumers fall back to `name` without it.
   | { type: "tool_start"; name: string; id?: string; args: Record<string, unknown> }
-  // call_agent only: emitted mid-run, the moment the callee's conversation is created, so the
+  // external_agent call only: emitted mid-run, the moment the callee's conversation is created, so the
   // caller shows the "View session" deep-link while the callee is still working (not just at end).
   | { type: "tool_link"; name: string; id?: string; meta: CallAgentMeta }
-  // `meta` is set only for call_agent: a deep-link to the callee's persisted session.
+  // `meta` is set only for an external_agent call: a deep-link to the callee's persisted session.
   | { type: "tool_result"; name: string; id?: string; result: string; meta?: CallAgentMeta }
   | { type: "error"; message: string; code?: AgentErrorCode }
   // The run is alive but waiting on a provider's rate limit. Transient: it exists so a paced run

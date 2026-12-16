@@ -220,7 +220,7 @@ export class WorkspaceStore implements IWorkspaceStore {
     // Exact match first: it disambiguates duplicates loaded from before uniqueness was enforced.
     const exact = all.find((w) => w.name === name);
     if (exact) return exact;
-    // Then the folded key, matching the uniqueness rule: call_agent("sales") finds "Sales".
+    // Then the folded key, matching the uniqueness rule: external_agent calling "sales" finds "Sales".
     const key = normalizeForUniqueness(name);
     return all.find((w) => normalizeForUniqueness(w.name) === key);
   }

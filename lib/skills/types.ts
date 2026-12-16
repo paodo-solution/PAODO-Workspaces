@@ -19,7 +19,7 @@ export interface SkillSchemaProperty {
 }
 
 export interface SkillDefinition {
-  /** Stable, human-readable key referenced as `action` in call_agent and as the MCP tool name. */
+  /** Stable, human-readable key referenced as `skill` in external_agent and as the MCP tool name. */
   id: string;
   description: string;
   /** JSON Schema for the input args — validated before the callee runs. */

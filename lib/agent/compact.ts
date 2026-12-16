@@ -13,8 +13,8 @@ export type CompactLevel = "light" | "medium" | "hard";
 
 export const CLEARED = "[content cleared to save context]";
 
-// Bulky and trivially re-derivable output — the cheap win against O(n²) compounding. Excludes
-// todo_write (live checklist), compact_context (carries next_step), and call_agent/list_agents.
+// Bulky, re-derivable output: the cheap win against O(n²) compounding. The retired file and web tools stay
+// listed for older conversations; compact_context (carries next_step) and external_agent are kept.
 export const STRIPPABLE_TOOLS = new Set<string>(["file_read", "glob", "list_directory", "http_get", "execute_command"]);
 
 // How many trailing messages medium tries to keep verbatim before snapping to a turn boundary.

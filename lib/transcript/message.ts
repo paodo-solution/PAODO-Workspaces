@@ -11,11 +11,12 @@ export interface Message {
   // Set with toolSummary from the call's arguments, since some labels depend on them (drive_terminal's mode).
   toolLabel?: string;
   toolSummary?: string;
+  toolTooltip?: string;
   toolDone?: boolean;
   // A call's full arguments and output, only when asked for (`toolDetail`): the web chat shows neither.
   toolInput?: Record<string, unknown>;
   toolOutput?: string;
-  // Set only on a completed call_agent tool bubble: deep-link to the callee's persisted session.
+  // Set only on a completed external_agent call bubble: deep-link to the callee's persisted session.
   calleeWorkspaceId?: string;
   calleeWorkspaceName?: string;
   calleeConversationId?: string;

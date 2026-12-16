@@ -9,7 +9,7 @@ import {
   type ToolMessage,
 } from "@langchain/core/messages";
 import type { Message } from "@/lib/transcript/message";
-import { describeToolCall, type DriveNamer } from "@/lib/transcript/toolDisplay";
+import { CALLEE_LINK_TOOLS, describeToolCall, type DriveNamer } from "@/lib/transcript/toolDisplay";
 import { contentToText } from "@/lib/transcript/content";
 import { storedReasoning } from "./reasoningReplay";
 
@@ -104,13 +104,14 @@ export function messagesToTranscript(
           if (text.trim()) out.push({ role: "assistant", content: text, thinking: true });
           for (const tc of toolCalls) {
             const args = (tc.args ?? {}) as Record<string, unknown>;
-            const { label, summary } = describeToolCall(tc.name, args, options.driveName);
+            const { label, summary, tooltip } = describeToolCall(tc.name, args, options.driveName);
             const idx =
               out.push({
                 role: "tool_start",
                 toolName: tc.name,
                 toolLabel: label,
                 toolSummary: summary,
+                ...(tooltip ? { toolTooltip: tooltip } : {}),
                 toolDone: true,
                 ...(options.toolDetail ? { toolInput: args } : {}),
               }) - 1;
@@ -122,9 +123,9 @@ export function messagesToTranscript(
       case "tool": {
         const tm = m as ToolMessage;
         const idx = bubbleByCallId.get(tm.tool_call_id);
-        // Mirror the live stream: a call_agent bubble carries a deep-link to the callee's session,
+        // Mirror the live stream: an agent call's bubble carries a deep-link to the callee's session,
         // not a result body. runner.ts stashed it on the ToolMessage so it survives reload.
-        if (idx !== undefined && out[idx].toolName === "call_agent") {
+        if (idx !== undefined && CALLEE_LINK_TOOLS.has(out[idx].toolName ?? "")) {
           const kw = tm.additional_kwargs as
             { calleeConversationId?: unknown; calleeWorkspaceId?: unknown; calleeWorkspaceName?: unknown } | undefined;
           if (typeof kw?.calleeConversationId === "string" && typeof kw?.calleeWorkspaceId === "string") {

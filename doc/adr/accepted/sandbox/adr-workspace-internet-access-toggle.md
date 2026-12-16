@@ -12,10 +12,10 @@ Some workspaces must never reach the internet, so that no prompt injection or ag
 
 1. **Network (the boundary).** Every workspace sits on its own `--internal` Docker network, whatever the setting, so its only path out is the credential-proxy sidecar. Internet on means the sidecar is attached to that network; off means it is detached, and detachment is confirmed. With the sidecar gone, the container has no route out at all.
 2. **Proxy policy.** The proxy also keeps a per-workspace policy file and refuses any connection from a workspace marked off, in case the sidecar were ever wrongly attached.
-3. **Tools.** When off, `http_get` and `apt_install` are not given to the agent, and secret tokens are not passed into the container.
+3. **Tools.** When off, `apt_install` is not given to the agent, and secret tokens are not passed into the container.
 4. **Prompt.** The agent's system prompt states that internet is off, so it does not waste turns retrying commands that cannot succeed.
 
-`http_get` runs inside the container through the proxy like any other command, so it is subject to the same network boundary and the proxy's destination checks.
+Web requests are the agent's own `curl` inside the container, so they go through the proxy like any other command and are subject to the same network boundary and the proxy's destination checks.
 
 The setting is applied to the running container without restarting it. The registry, the proxy policy and the sidecar attachment are updated together, and all three roll back if any step fails. Every container wake re-checks the attachment, so a half-applied change heals itself. New workspaces start with internet off; a missing or unreadable workspace record is treated as off.
 

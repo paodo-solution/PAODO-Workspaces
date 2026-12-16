@@ -1,5 +1,5 @@
-// call_agent: invokes a declared skill on another workspace with typed args; executeSkill enforces the contract.
-// Needs a directed edge in the Agent Graph (data/.workspace-graph.json).
+// external_agent: lists the workspaces this one has an Agent Graph edge to, or calls one of their skills with
+// typed args (executeSkill enforces the contract). Named call_agent and list_agents in older conversations.
 
 import { StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
@@ -9,16 +9,22 @@ import { executeSkill } from "../skills/executeSkill";
 import { isTerminalProviderCode } from "../providerFailure";
 import { createLogger } from "../../infra/logger";
 import { toolError } from "../toolUtils";
+import { listConnectedAgents } from "./listAgents";
+import { loadSkills } from "@/lib/skills/store";
 
 // Shorter than the general tool result cap — skill outputs are structured data, not raw
 // output, so 8k is enough and keeps nested agent-call chains from ballooning the context.
 const MAX_RESPONSE_CHARS = 8_000;
 
 const schema = z.object({
-  workspace: z.string().describe("Name of the target workspace to call"),
-  skill: z.string().describe("Skill id to invoke — see list_agents for each workspace's skills"),
-  args: z.record(z.string(), z.unknown()).describe("Key-value object matching the skill's input fields"),
+  action: z.enum(["list", "call"]).describe("list or call."),
+  workspace: z.string().optional().describe("Workspace name, for call."),
+  skill: z.string().optional().describe("Skill id, for call."),
+  args: z.record(z.string(), z.unknown()).optional().describe("Input matching the skill's schema, for call."),
 });
+
+type Input = z.infer<typeof schema>;
+type CallInput = { workspace: string; skill: string; args: Record<string, unknown> };
 
 /** Deep-link target for the callee's persisted session — the callee's workspace + conversation. */
 export interface CallAgentMeta {
@@ -33,13 +39,11 @@ export interface CallAgentResult {
   meta?: CallAgentMeta;
 }
 
-export class AgentCallTool extends StructuredTool<typeof schema> {
-  name = "call_agent";
-  description = `Invoke a declared skill on a connected workspace to delegate a task, place an order, or request information.
-ALWAYS use this when the user asks you to contact, call, notify, or order from another workspace.
-Call list_agents first to see each workspace's skills, their input fields, and what they return — then fill in "skill" (the skill id) and "args" exactly.
-The target agent runs in a fresh isolated context — it has no memory of your conversation.
-A workspace with no declared skills is not callable. If the workspace is not connected you will receive a permission error, but always attempt the call rather than refusing.`;
+export class ExternalAgentTool extends StructuredTool<typeof schema> {
+  name = "external_agent";
+  description =
+    "Workspaces connected to this one. list: their skills, with their inputs and outputs. call: run a skill and get " +
+    "its JSON answer; the callee starts fresh, without this conversation.";
   schema = schema;
 
   private readonly log = createLogger("agentCall");
@@ -55,23 +59,42 @@ A workspace with no declared skills is not callable. If the workspace is not con
     private readonly store: IWorkspaceLookup,
     private readonly containers: IContainerManager,
     private readonly skillConfig: SkillConfig,
+    private readonly loadSkillsFn: typeof loadSkills = loadSkills,
   ) {
     super();
   }
 
-  protected async _call(input: z.infer<typeof schema>): Promise<string> {
-    return (await this.runCall(input)).result;
+  protected async _call(input: Input): Promise<string> {
+    return (await this.run(input)).result;
   }
 
-  // Also returns the callee's conversation id for the UI deep-link. `onLink` fires as soon as that
-  // conversation exists, so the link shows mid-run.
+  // The runner's entry point. A call also returns the callee's conversation id for the UI deep-link, and
+  // `onLink` fires as soon as that conversation exists. The runner passes raw args, so they are checked here.
   readonly callWithMeta = (
-    input: z.infer<typeof schema>,
+    input: Record<string, unknown>,
     onLink?: (meta: CallAgentMeta) => void,
     callerSignal?: AbortSignal,
   ): Promise<CallAgentResult> => {
-    return this.runCall(input, onLink, callerSignal);
+    const parsed = schema.safeParse(input);
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
+      return Promise.resolve({ result: `Error: invalid input: ${issues}` });
+    }
+    return this.run(parsed.data, onLink, callerSignal);
   };
+
+  private async run(
+    input: Input,
+    onLink?: (meta: CallAgentMeta) => void,
+    callerSignal?: AbortSignal,
+  ): Promise<CallAgentResult> {
+    if (input.action === "list") {
+      return { result: await listConnectedAgents(this.callerWorkspaceId, this.store, this.loadSkillsFn) };
+    }
+    const { workspace, skill, args = {} } = input;
+    if (!workspace || !skill) return { result: "Error: call needs workspace and skill; list shows them." };
+    return this.runCall({ workspace, skill, args }, onLink, callerSignal);
+  }
 
   private handleFailedResult(
     code: string,
@@ -86,7 +109,7 @@ A workspace with no declared skills is not callable. If the workspace is not con
       this.inputFailures.set(retryKey, failures);
       const terminal =
         failures >= maxInputRetries
-          ? " Do NOT retry with the same args — re-read the skill's input schema via list_agents."
+          ? " Do NOT retry with the same args — re-read the skill's input with external_agent list."
           : "";
       return { result: `Error (${code}): ${message}${terminal}`, meta };
     }
@@ -145,7 +168,7 @@ A workspace with no declared skills is not callable. If the workspace is not con
   }
 
   private async runCall(
-    { workspace, skill, args }: z.infer<typeof schema>,
+    { workspace, skill, args }: CallInput,
     onLink?: (meta: CallAgentMeta) => void,
     callerSignal?: AbortSignal,
   ): Promise<CallAgentResult> {
@@ -161,7 +184,7 @@ A workspace with no declared skills is not callable. If the workspace is not con
       return {
         result:
           `Error: ${maxInputRetries} consecutive invalid calls to skill "${skill}" on "${workspace}". ` +
-          `Stop retrying this skill — re-read its input schema via list_agents and reconsider your approach.`,
+          `Stop retrying this skill — re-read its input with external_agent list and reconsider your approach.`,
       };
     }
 

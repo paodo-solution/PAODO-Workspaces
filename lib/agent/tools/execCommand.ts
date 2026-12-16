@@ -12,15 +12,16 @@ import { ExecOutput } from "./execOutput";
 import { egressBlockMessage, type EgressPolicy } from "./egressBlock";
 
 const schema = z.object({
-  command: z.string().describe("The bash command to execute"),
-  run_in_background: z
-    .boolean()
+  command: z.string().describe("The command."),
+  // Never part of the execution: the chat shows it in place of the command, and the command when it is missing.
+  description: z
+    .string()
     .optional()
     .describe(
-      "Set true to run the command in the background: it returns immediately and keeps running " +
-        "(you do NOT need a trailing '&'). Output is written to a log file whose path is " +
-        "returned; read it later with execute_command (e.g. tail -n 200 <path>). Stop it with stop_task.",
+      "A 5-10 word title of what the command does, in the user's language. " +
+        "The user sees it instead of the command, so don't restate the command.",
     ),
+  run_in_background: z.boolean().optional().describe("Run detached; returns its log file and pgid at once."),
 });
 
 // The egress note reads only stderr's last lines, where a failed command reports why it stopped,
@@ -51,22 +52,7 @@ function diagnoseStderr(stderr: string): string {
 
 export class ExecCommandTool extends StructuredTool<typeof schema> {
   name = "execute_command";
-  description = `Execute a bash shell command in the workspace directory.
-
-Covers all shell operations including:
-- File search:        find . -name "*.ts" (or fd)
-- Content search:     grep -rn "pattern" --include="*.ts" (exclude node_modules/.git/.next automatically)
-- File deletion:      rm filename
-- Git operations:     git status, git log --oneline, git diff
-- Running scripts:    node script.js, npm run build, python3 script.py
-- Package management: npm install, pnpm install, pip3 install <package>
-- JSON extraction:    jq '.key' file.json
-- Piping/chaining:    cmd1 | cmd2, cmd1 && cmd2
-
-Do NOT use for: reading file contents (use file_read), editing file contents (use file_edit), writing new file contents (use file_write).
-USE THIS for: renaming files (mv), moving files, deleting files (rm), creating symlinks, and any other shell file-system operation that doesn't involve reading or writing file content.
-Always use POSIX/bash syntax. Never use PowerShell syntax.
-You run as a NON-ROOT user, confined to the workspace. apt-get/sudo are NOT available here — to install system packages use the apt_install tool. npm/pip/nvm/pyenv work normally.`;
+  description = `Run a bash command in /workspace as \`dev\`. Returns stdout, stderr and the exit code. A command that stays silent or runs too long is killed: run servers and long jobs with run_in_background.`;
   schema = schema;
   // Runner skips the WS tool_result_log broadcast for this tool — output already streams live.
   readonly suppressResultNotify = true;
@@ -104,14 +90,16 @@ You run as a NON-ROOT user, confined to the workspace. apt-get/sudo are NOT avai
     // Detached and fire-and-forget: the timeout and silence kills below must never reach a dev server.
     if (run_in_background) {
       try {
-        const { taskId, logFile } = await this.backgroundExec(command);
+        const { taskId, logFile, pgid } = await this.backgroundExec(command);
         this.broadcast(
           JSON.stringify({ type: "stdout", data: `\n[background] started task ${taskId} → ${logFile}\n` }),
         );
+        // Without a pgid the task is untracked; pkill on the command line is the agent's only handle on it.
+        const stop = pgid !== undefined ? `kill -- -${pgid}` : "pkill -f '<part of the command>'";
         return (
           `Command running in background with task ID: ${taskId}\n` +
           `Output is being written to: ${logFile}\n` +
-          `Read it with: execute_command "tail -n 200 ${logFile}". Stop it with stop_task.`
+          `Read it with: tail -n 200 ${logFile}. Stop it with: ${stop}`
         );
       } catch (err) {
         return `Error: failed to start background command\n${String(err)}`;

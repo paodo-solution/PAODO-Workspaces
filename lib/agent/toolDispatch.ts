@@ -2,7 +2,7 @@
 // this module owns invocation, result classification, truncation, and live call-agent link delivery.
 import type { Logger } from "pino";
 import type { ToolStatus } from "@/lib/usage/types";
-import type { CallAgentMeta } from "./tools/agentCall";
+import type { CallAgentMeta } from "./tools/externalAgent";
 import { classifyToolStatus } from "./toolUtils";
 import type { ResolvedToolCall } from "./modelTurn";
 import { infrastructureFailureFromToolResult } from "../infra/docker/infrastructureFailure";

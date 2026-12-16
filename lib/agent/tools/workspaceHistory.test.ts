@@ -1,5 +1,5 @@
-// Turns versioning data and raw diffs into the agent's compact text. Pins overview vs detail mode, the path
-// and sha guards, and diff boilerplate stripping.
+// Turns versioning data and raw diffs into the agent's compact text. Pins overview vs detail mode, paging, the
+// path and sha guards, diff boilerplate stripping, and the restore ack the runner acts on.
 
 import { describe, it, expect } from "vitest";
 import { WorkspaceHistoryTool } from "./workspaceHistory";
@@ -87,28 +87,34 @@ describe("WorkspaceHistoryTool — overview (no sha)", () => {
     expect(seen).toBeUndefined();
   });
 
-  it("passes the overview last limit through, including '-10' shorthand", async () => {
-    let seen: number | undefined;
-    const t = tool({
-      versionStats: async (_id, _dir, n) => {
-        seen = n;
-        return versions;
-      },
-    });
-    await t.invoke({ last: "-10" });
-    expect(seen).toBe(10);
+  const many: VersionStat[] = Array.from({ length: 25 }, (_, i) => ({
+    sha: `abc${String(i).padStart(4, "0")}`,
+    age: `${i} hours ago`,
+    subject: `run ${25 - i}`,
+    files: [],
+    totalAdd: 0,
+    totalDel: 0,
+  }));
+
+  it("shows the newest 20 and names the offset of the next page", async () => {
+    const out = await tool({ versionStats: async () => many }).invoke({});
+    expect(out).toContain("abc0000");
+    expect(out).toContain("abc0019");
+    expect(out).not.toContain("abc0020");
+    expect(out).toContain("… 5 older snapshots: offset 20");
   });
 
-  it("treats positive and negative last values the same: newest N snapshots", async () => {
-    let seen: number | undefined;
-    const t = tool({
-      versionStats: async (_id, _dir, n) => {
-        seen = n;
-        return versions;
-      },
-    });
-    await t.invoke({ last: 10 });
-    expect(seen).toBe(10);
+  it("pages the list with offset, without a footer on the last page", async () => {
+    const out = await tool({ versionStats: async () => many }).invoke({ offset: 20 });
+    expect(out).not.toContain("abc0019");
+    expect(out).toContain("abc0020");
+    expect(out).toContain("abc0024");
+    expect(out).not.toContain("older snapshot");
+  });
+
+  it("reports an offset past the end of the list", async () => {
+    const out = await tool({ versionStats: async () => many }).invoke({ offset: 30 });
+    expect(out).toBe("No snapshots at offset 30: there are 25.");
   });
 
   it("filters the overview to a path and drops versions that don't touch it", async () => {
@@ -188,22 +194,23 @@ describe("WorkspaceHistoryTool — detail (sha given)", () => {
   // A diff with 6 stripped content lines (1 file header + @@ + 4 +/- lines) for paging assertions.
   const longDiff = "diff --git a/f.ts b/f.ts\n" + "@@ -1,4 +1,4 @@\n" + "-a\n+b\n-c\n+d\n";
 
+  // 452 stripped lines (file header, @@, 450 additions): more than one 400-line page.
+  const hugeDiff =
+    "diff --git a/f.ts b/f.ts\n@@ -0,0 +1,450 @@\n" + Array.from({ length: 450 }, (_, i) => `+l${i}`).join("\n");
+
   it("quantifies truncation: footer reports the visible range and total line count", async () => {
-    const t = tool({ versionDiff: async () => longDiff });
-    // 6 lines total (f.ts, @@, -a, +b, -c, +d); limit 2 shows the first 2 and names the total.
-    const out = await t.invoke({ sha: "deadbee", limit: 2 });
+    const out = await tool({ versionDiff: async () => hugeDiff }).invoke({ sha: "deadbee" });
     expect(out).toContain("f.ts");
-    expect(out).toContain("@@ -1,4 +1,4 @@");
-    expect(out).toContain("showing lines 1-2 of 6");
-    expect(out).not.toContain("-a"); // line 3 onward is paged out
+    expect(out).toContain("+l397");
+    expect(out).not.toContain("+l398");
+    expect(out).toContain("showing lines 1-400 of 452. Page with offset, or narrow with path.");
   });
 
   it("pages with offset: a later window reports its own range", async () => {
-    const t = tool({ versionDiff: async () => longDiff });
-    const out = await t.invoke({ sha: "deadbee", offset: 2, limit: 2 });
-    expect(out).toContain("-a");
-    expect(out).toContain("+b");
-    expect(out).toContain("showing lines 3-4 of 6");
+    const out = await tool({ versionDiff: async () => hugeDiff }).invoke({ sha: "deadbee", offset: 400 });
+    expect(out).toContain("+l398");
+    expect(out).toContain("+l449");
+    expect(out).toContain("showing lines 401-452 of 452");
     expect(out).not.toContain("f.ts"); // line 1 is before the window
   });
 
@@ -212,5 +219,29 @@ describe("WorkspaceHistoryTool — detail (sha given)", () => {
     const out = await t.invoke({ sha: "deadbee" }); // default limit 400 > 6 lines
     expect(out).not.toContain("showing lines");
     expect(out).toContain("+d");
+  });
+});
+
+describe("WorkspaceHistoryTool — restore (sha + restore)", () => {
+  // Signal only: the ack is what the runner's handler checks before restoring (runner.test.ts).
+  const noVersioning = () => tool({});
+
+  it("acks a restore to the given snapshot without touching the versioning service", async () => {
+    const out = await noVersioning().invoke({ sha: "deadbee", restore: true });
+    expect(out).toContain("deadbee");
+    expect(out).toContain("Files only");
+  });
+
+  it("refuses a restore without a sha", async () => {
+    expect(await noVersioning().invoke({ restore: true })).toBe("Error: restore needs a sha from the list.");
+  });
+
+  it("refuses a restore scoped to a path, since it rolls back every file", async () => {
+    const out = await noVersioning().invoke({ sha: "deadbee", restore: true, path: "src" });
+    expect(out).toContain("takes no path");
+  });
+
+  it("rejects a non-hex sha before signalling a restore", async () => {
+    expect(await noVersioning().invoke({ sha: "not a sha!", restore: true })).toContain("invalid sha");
   });
 });

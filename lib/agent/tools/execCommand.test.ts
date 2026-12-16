@@ -39,7 +39,7 @@ function fakeBackground(): { fn: BackgroundExecFn; calls: string[] } {
   const calls: string[] = [];
   const fn: BackgroundExecFn = async (command) => {
     calls.push(command);
-    return { taskId: "task-123", logFile: "/tmp/paodo-tasks/task-123.output" };
+    return { taskId: "task-123", logFile: "/tmp/paodo-tasks/task-123.output", pgid: 4242 };
   };
   return { fn, calls };
 }
@@ -81,7 +81,7 @@ describe("ExecCommandTool exit-code surfacing", () => {
   // A failing command (exit 1) is tagged with a leading "Error:" line.
   it("leads a non-zero exit with an Error line", async () => {
     const tool = makeTool(fakeExec({ stdout: "compiling...", code: 1 }));
-    const result = await tool.invoke({ command: "npm run build" });
+    const result = await tool.invoke({ description: "Run the test command", command: "npm run build" });
     expect(result).toMatch(/^Error: command exited with code 1/);
     expect(result).toContain("compiling...");
   });
@@ -89,7 +89,7 @@ describe("ExecCommandTool exit-code surfacing", () => {
   // A successful command (exit 0) stays plain output, no Error prefix.
   it("leaves a successful (code 0) command as plain output", async () => {
     const tool = makeTool(fakeExec({ stdout: "ok", code: 0 }));
-    const result = await tool.invoke({ command: "true" });
+    const result = await tool.invoke({ description: "Run the test command", command: "true" });
     expect(result).not.toMatch(/^Error:/);
     expect(result).toContain("ok");
   });
@@ -97,7 +97,7 @@ describe("ExecCommandTool exit-code surfacing", () => {
   // An unknown exit code (null, e.g. killed by signal) is not treated as a failure.
   it("does not flag an unknown (null) exit code as an error", async () => {
     const tool = makeTool(fakeExec({ stdout: "ran", code: null }));
-    const result = await tool.invoke({ command: "weird" });
+    const result = await tool.invoke({ description: "Run the test command", command: "weird" });
     expect(result).not.toMatch(/^Error:/);
   });
 
@@ -107,9 +107,23 @@ describe("ExecCommandTool exit-code surfacing", () => {
       throw new Error("docker not running");
     };
     const tool = makeTool(failingExec);
-    const result = await tool.invoke({ command: "ls" });
+    const result = await tool.invoke({ description: "Run the test command", command: "ls" });
     expect(result).toMatch(/^Error:/);
     expect(result).toContain("docker not running");
+  });
+});
+
+describe("ExecCommandTool description", () => {
+  // Optional: a call without one still runs, and the chat shows the command instead.
+  it("runs a call with no description", async () => {
+    let ran = false;
+    const exec: StreamingExecFn = async () => {
+      ran = true;
+      return { code: 0 };
+    };
+    const tool = makeTool(exec);
+    await tool.invoke({ command: "ls" });
+    expect(ran).toBe(true);
   });
 });
 
@@ -125,12 +139,39 @@ describe("ExecCommandTool run_in_background", () => {
     };
     const tool = makeTool(exec, fn);
 
-    const result = await tool.invoke({ command: "python3 -m http.server 8080", run_in_background: true });
+    const result = await tool.invoke({
+      description: "Run the test command",
+      command: "python3 -m http.server 8080",
+      run_in_background: true,
+    });
 
     expect(calls).toEqual(["python3 -m http.server 8080"]);
     expect(streamExecCalled).toBe(false);
     expect(result).toContain("task ID: task-123");
     expect(result).toContain("/tmp/paodo-tasks/task-123.output");
+  });
+
+  // With stop_task gone, the result is the agent's only handle on the task: it names the exact kill.
+  it("names the kill command for the task's process group", async () => {
+    const tool = makeTool(fakeExec({ code: 0 }), fakeBackground().fn);
+    const result = await tool.invoke({
+      description: "Run the test command",
+      command: "npm run dev",
+      run_in_background: true,
+    });
+    expect(result).toContain("Stop it with: kill -- -4242");
+  });
+
+  it("falls back to pkill when the task's pgid could not be captured", async () => {
+    const untracked: BackgroundExecFn = async () => ({ taskId: "task-9", logFile: "/tmp/paodo-tasks/task-9.output" });
+    const tool = makeTool(fakeExec({ code: 0 }), untracked);
+    const result = await tool.invoke({
+      description: "Run the test command",
+      command: "npm run dev",
+      run_in_background: true,
+    });
+    expect(result).toContain("pkill -f");
+    expect(result).not.toContain("kill -- -");
   });
 
   // Even if the signal is already aborted, a background launch is unaffected — no kill path applies.
@@ -141,7 +182,7 @@ describe("ExecCommandTool run_in_background", () => {
     controller.abort();
 
     const result = await tool.invoke(
-      { command: "npm run dev", run_in_background: true },
+      { description: "Run the test command", command: "npm run dev", run_in_background: true },
       { signal: controller.signal },
     );
 
@@ -155,7 +196,11 @@ describe("ExecCommandTool run_in_background", () => {
       throw new Error("background launch failed");
     };
     const tool = makeTool(fakeExec({ code: 0 }), failing);
-    const result = await tool.invoke({ command: "npm run dev", run_in_background: true });
+    const result = await tool.invoke({
+      description: "Run the test command",
+      command: "npm run dev",
+      run_in_background: true,
+    });
     expect(result).toMatch(/^Error:/);
     expect(result).toContain("background launch failed");
   });
@@ -168,7 +213,10 @@ describe("ExecCommandTool user abort (escape)", () => {
     const tool = makeTool(exec);
     const controller = new AbortController();
 
-    const resultP = tool.invoke({ command: "sleep 999" }, { signal: controller.signal });
+    const resultP = tool.invoke(
+      { description: "Run the test command", command: "sleep 999" },
+      { signal: controller.signal },
+    );
     controller.abort(); // user hits escape mid-command
     const result = await resultP;
 
@@ -183,7 +231,10 @@ describe("ExecCommandTool user abort (escape)", () => {
     const controller = new AbortController();
     controller.abort();
 
-    const result = await tool.invoke({ command: "sleep 999" }, { signal: controller.signal });
+    const result = await tool.invoke(
+      { description: "Run the test command", command: "sleep 999" },
+      { signal: controller.signal },
+    );
 
     expect(sawAbort()).toBe(true);
     expect(result).toContain("Stopped by user");
@@ -210,7 +261,7 @@ describe("ExecCommandTool silence heartbeat", () => {
         fakeSink().fn,
       );
 
-      void tool.invoke({ command: "npm install" });
+      void tool.invoke({ description: "Run the test command", command: "npm install" });
       await vi.advanceTimersByTimeAsync(0); // let the pre-flight disk check resolve
 
       // First 30s: ticks at 5,10,15,20,25s emit (the 30s tick has silentMs === 30_000, already backed off).
@@ -249,7 +300,7 @@ describe("ExecCommandTool silence heartbeat", () => {
         fakeSink().fn,
       );
 
-      void tool.invoke({ command: "npm install" });
+      void tool.invoke({ description: "Run the test command", command: "npm install" });
       await vi.advanceTimersByTimeAsync(0);
 
       await vi.advanceTimersByTimeAsync(60_000); // 5 fast + 1 backed-off tick
@@ -276,7 +327,10 @@ describe("ExecCommandTool disk-space guard", () => {
     };
     const tool = makeTool(exec);
 
-    const result = await tool.invoke({ command: "git clone https://example.com/huge.git" });
+    const result = await tool.invoke({
+      description: "Run the test command",
+      command: "git clone https://example.com/huge.git",
+    });
 
     expect(result).toMatch(/^Error:/);
     expect(result).toContain("out of free disk space");
@@ -288,7 +342,11 @@ describe("ExecCommandTool disk-space guard", () => {
     const { fn, calls } = fakeBackground();
     const tool = makeTool(fakeExec({ code: 0 }), fn);
 
-    const result = await tool.invoke({ command: "npm install", run_in_background: true });
+    const result = await tool.invoke({
+      description: "Run the test command",
+      command: "npm install",
+      run_in_background: true,
+    });
 
     expect(result).toMatch(/^Error:/);
     expect(calls).toEqual([]);
@@ -300,7 +358,10 @@ describe("ExecCommandTool disk-space guard", () => {
       const { exec, sawAbort } = hangingExec();
       const tool = makeTool(exec);
 
-      const resultP = tool.invoke({ command: "git clone https://example.com/huge.git" });
+      const resultP = tool.invoke({
+        description: "Run the test command",
+        command: "git clone https://example.com/huge.git",
+      });
       // Let the pre-flight check (ok: true) resolve and streamExec start hanging.
       await vi.advanceTimersByTimeAsync(0);
 
@@ -325,7 +386,7 @@ describe("ExecCommandTool output limits", () => {
     const sink = fakeSink();
     const tool = makeTool(fakeExec({ stdout: "build succeeded\n", code: 0 }), fakeBackground().fn, sink.fn);
 
-    const result = await tool.invoke({ command: "npm run build" });
+    const result = await tool.invoke({ description: "Run the test command", command: "npm run build" });
 
     expect(result).toBe("build succeeded");
     expect(result).not.toContain("Output too large");
@@ -337,7 +398,7 @@ describe("ExecCommandTool output limits", () => {
     const sink = fakeSink();
     const tool = makeTool(fakeExec({ stdout: huge, code: 0 }), fakeBackground().fn, sink.fn);
 
-    const result = await tool.invoke({ command: "cat big.bin" });
+    const result = await tool.invoke({ description: "Run the test command", command: "cat big.bin" });
 
     // The whole point: what reaches the agent (and the model's context) is bounded, whatever the
     // command printed. Before this, a result this size was either a crash or an unusable context.
@@ -357,7 +418,7 @@ describe("ExecCommandTool output limits", () => {
       sink.fn,
     );
 
-    const result = await tool.invoke({ command: "npm run build" });
+    const result = await tool.invoke({ description: "Run the test command", command: "npm run build" });
 
     // classifyToolStatus keys off this line, so overflow must not swallow the failure signal.
     expect(result.startsWith("Error: command exited with code 1")).toBe(true);
@@ -376,7 +437,7 @@ describe("ExecCommandTool output limits", () => {
       sink.fn,
     );
 
-    const result = await tool.invoke({ command: "npm run build" });
+    const result = await tool.invoke({ description: "Run the test command", command: "npm run build" });
 
     // This guidance is ours, derived from stderr, so the saved output file cannot restore it; dropping it on
     // overflow would send the agent to read a 600KB log instead.
@@ -398,7 +459,7 @@ describe("ExecCommandTool output limits", () => {
         });
       const tool = makeTool(exec, fakeBackground().fn, sink.fn);
 
-      const resultP = tool.invoke({ command: "yes" });
+      const resultP = tool.invoke({ description: "Run the test command", command: "yes" });
       await vi.advanceTimersByTimeAsync(0);
       emit!("R".repeat(MAX_INLINE_BYTES * 2));
 
@@ -429,19 +490,28 @@ describe("ExecCommandTool egress note", () => {
     );
 
   it("does not read a refusal into the command's own text", async () => {
-    const result = await tool(fakeExec({ code: 1 })).invoke({ command: "grep -r '403 Forbidden' logs/" });
+    const result = await tool(fakeExec({ code: 1 })).invoke({
+      description: "Run the test command",
+      command: "grep -r '403 Forbidden' logs/",
+    });
     expect(result).not.toContain("Cannot reach");
   });
 
   it("ignores a refusal logged long before the command's final error", async () => {
     const stderr = ["GET https://example.com 403 Forbidden", ...Array(30).fill("ok"), "1 test failed"].join("\n");
-    const result = await tool(fakeExec({ stderr, code: 1 })).invoke({ command: "npm test" });
+    const result = await tool(fakeExec({ stderr, code: 1 })).invoke({
+      description: "Run the test command",
+      command: "npm test",
+    });
     expect(result).not.toContain("Cannot reach");
   });
 
   it("names the host from the command when the relay refused it", async () => {
     const exec = fakeExec({ stderr: "curl: (56) CONNECT tunnel failed, response 403", code: 56 });
-    const result = await tool(exec).invoke({ command: "curl https://example.com/x" });
+    const result = await tool(exec).invoke({
+      description: "Run the test command",
+      command: "curl https://example.com/x",
+    });
     expect(result).toContain("Cannot reach example.com: internet access is off for this workspace.");
   });
 });

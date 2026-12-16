@@ -22,7 +22,6 @@ function setup() {
     },
     loadConversations: vi.fn(),
     watcher: { ensure: vi.fn(), stop: vi.fn(), markSelfWrite: vi.fn() },
-    clearTodos: vi.fn(),
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   };
   const handler = createWorkspaceSocketHandler(deps as unknown as WorkspaceSocketDependencies);
@@ -87,7 +86,7 @@ describe("workspace socket — joining", () => {
 });
 
 describe("workspace socket — leaving", () => {
-  it("stops the watcher and clears todos only once the grace period has passed", () => {
+  it("stops the watcher only once the grace period has passed", () => {
     const { connect, deps } = setup();
     connect().emit("close");
 
@@ -96,7 +95,6 @@ describe("workspace socket — leaving", () => {
 
     vi.advanceTimersByTime(1);
     expect(deps.watcher.stop).toHaveBeenCalledWith("w1");
-    expect(deps.clearTodos).toHaveBeenCalledWith("w1");
   });
 
   // A page reload closes the socket and opens a new one a moment later.
@@ -108,7 +106,6 @@ describe("workspace socket — leaving", () => {
     vi.advanceTimersByTime(10_000);
 
     expect(deps.watcher.stop).not.toHaveBeenCalled();
-    expect(deps.clearTodos).not.toHaveBeenCalled();
   });
 
   it("stops nothing while another connection to the workspace is still open", () => {

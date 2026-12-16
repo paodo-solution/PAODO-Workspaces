@@ -200,14 +200,14 @@ describe("applyDiscreteEvent", () => {
       type: "tool_start",
       name: "drive_terminal",
       args: { drive_name: "a808ecd5", command: "cp -r /workspace/out results", mode: "push" },
-      label: "Copying to drive",
+      label: "Push to drive",
       summary: "Clients · cp -r /workspace/out results",
     };
     expect(applyDiscreteEvent(emptyTranscript(), event).messages).toEqual([
       {
         role: "tool_start",
         toolName: "drive_terminal",
-        toolLabel: "Copying to drive",
+        toolLabel: "Push to drive",
         toolSummary: "Clients · cp -r /workspace/out results",
         toolDone: false,
       },
@@ -243,6 +243,21 @@ describe("applyDiscreteEvent", () => {
         calleeConversationId: "conv-1",
       },
     ]);
+  });
+
+  it("tool_result attaches the callee session link for external_agent too", () => {
+    const start = state([{ role: "tool_start", toolName: "external_agent", toolDone: false }]);
+    const event: ChatEvent = {
+      type: "tool_result",
+      name: "external_agent",
+      result: "sub-answer",
+      meta: { conversationId: "conv-1", workspaceId: "ws-b", workspaceName: "Agent B" },
+    };
+    expect(applyDiscreteEvent(start, event).messages[0]).toMatchObject({
+      toolName: "external_agent",
+      toolDone: true,
+      calleeConversationId: "conv-1",
+    });
   });
 
   // The link arrives mid-run via tool_link (the callee conversation was just created): the bubble

@@ -145,7 +145,7 @@ describe("loadAgentConfig", () => {
     expect(loadAgentConfig("ws-unkeyed").apiKey).toBeUndefined();
   });
 
-  // internetAccess gates whether apt_install/http_get are bound at all (buildTools' tools array) —
+  // internetAccess gates whether apt_install is bound at all (buildTools' tools array) —
   // loadAgentConfig is where that workspace-stored flag first enters the config.
   it("defaults internetAccess to true for a workspace with no explicit setting", () => {
     seedWorkspace({

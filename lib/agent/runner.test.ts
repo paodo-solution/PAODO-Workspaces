@@ -60,7 +60,7 @@ function makeBuildTools(turns: Chunk[][], executeResult = "command ran", provide
   };
   const toolMap = {
     execute_command: { invoke: async () => executeResult },
-    workspace_restore: { invoke: async () => "[restoring]" },
+    workspace_history: { invoke: async () => "[restoring]" },
   };
   return () => ({ modelWithTools, model: modelWithTools, toolMap, signalHandlers: {} }) as never;
 }
@@ -120,9 +120,9 @@ describe("runAgent — provider-specific history compatibility", () => {
   });
 });
 
-// The real production workspace_restore handler, so runner-dispatch tests exercise the same code
+// The real production workspace_history handler, so runner-dispatch tests exercise the same code
 // path the app runs (no hand-mirrored copy that can silently drift out of sync).
-const restoreHandler = buildSignalHandlers().workspace_restore;
+const restoreHandler = buildSignalHandlers().workspace_history;
 
 // One chunk carrying one or more tool calls (each a distinct execute_command so dedup keeps all).
 function toolCallsChunk(...calls: { id: string; args: string }[]): Chunk {
@@ -552,11 +552,11 @@ describe("runAgent — git versioning brackets every run", () => {
   });
 });
 
-describe("runAgent — agent-initiated workspace_restore is runner-mediated", () => {
-  it("restores to the named snapshot when workspace_restore carries a sha", async () => {
+describe("runAgent — an agent-initiated restore is runner-mediated", () => {
+  it("restores to the named snapshot when workspace_history carries a sha and restore", async () => {
     const { calls, versioning } = makeVersioning();
     const buildAgentTools = makeBuildTools([
-      [namedToolCallChunk("workspace_restore", "call_1", '{"sha":"abad1de"}')],
+      [namedToolCallChunk("workspace_history", "call_1", '{"sha":"abad1de","restore":true}')],
       [new AIMessageChunk({ content: "done" })],
     ]);
 
@@ -564,7 +564,7 @@ describe("runAgent — agent-initiated workspace_restore is runner-mediated", ()
       ...noopDeps,
       versioning,
       buildAgentTools,
-      signalHandlers: { workspace_restore: restoreHandler },
+      signalHandlers: { workspace_history: restoreHandler },
     })) {
       /* drain */
     }
@@ -574,10 +574,10 @@ describe("runAgent — agent-initiated workspace_restore is runner-mediated", ()
     expect(restore[0].args).toEqual(["ws-1", "/tmp/ws", "abad1de"]);
   });
 
-  it("does not restore when workspace_restore is called without a sha", async () => {
+  it("does not restore when restore is called without a sha", async () => {
     const { calls, versioning } = makeVersioning();
     const buildAgentTools = makeBuildTools([
-      [namedToolCallChunk("workspace_restore", "call_1", "{}")],
+      [namedToolCallChunk("workspace_history", "call_1", '{"restore":true}')],
       [new AIMessageChunk({ content: "retried from clean state" })],
     ]);
 
@@ -585,7 +585,7 @@ describe("runAgent — agent-initiated workspace_restore is runner-mediated", ()
       ...noopDeps,
       versioning,
       buildAgentTools,
-      signalHandlers: { workspace_restore: restoreHandler },
+      signalHandlers: { workspace_history: restoreHandler },
     })) {
       /* drain */
     }
@@ -596,7 +596,7 @@ describe("runAgent — agent-initiated workspace_restore is runner-mediated", ()
 
   it("does not restore when no versioning service is injected", async () => {
     const buildAgentTools = makeBuildTools([
-      [namedToolCallChunk("workspace_restore", "call_1", "{}")],
+      [namedToolCallChunk("workspace_history", "call_1", '{"sha":"abad1de","restore":true}')],
       [new AIMessageChunk({ content: "ok" })],
     ]);
     const events: AgentEvent[] = [];
@@ -640,7 +640,7 @@ describe("buildSignalHandlers", () => {
     };
   }
 
-  it("workspace_restore restores and notifies on an ok result", async () => {
+  it("workspace_history restores and notifies on an ok result with restore", async () => {
     const { calls, versioning } = makeVersioning();
     const notes: object[] = [];
     const ctx = makeCtx({
@@ -649,19 +649,26 @@ describe("buildSignalHandlers", () => {
         notes.push(m);
       },
     });
-    await buildSignalHandlers().workspace_restore({ sha: "abad1de" }, "restored", ctx);
+    await buildSignalHandlers().workspace_history({ sha: "abad1de", restore: true }, "restored", ctx);
     expect(calls.filter((c) => c.method === "restore")).toHaveLength(1);
     expect(notes).toEqual([{ type: "snapshot_restored", sha: "abad1de" }]);
   });
 
-  it("workspace_restore skips when the tool result is an error", async () => {
+  it("workspace_history skips when the tool result is an error", async () => {
     const { calls, versioning } = makeVersioning();
     const ctx = makeCtx({ versioning });
-    await buildSignalHandlers().workspace_restore({ sha: "abad1de" }, "Error: nope", ctx);
+    await buildSignalHandlers().workspace_history({ sha: "abad1de", restore: true }, "Error: nope", ctx);
     expect(calls.filter((c) => c.method === "restore")).toHaveLength(0);
   });
 
-  it("workspace_restore swallows a thrown restore error", async () => {
+  it("workspace_history only reads when restore is not set", async () => {
+    const { calls, versioning } = makeVersioning();
+    const ctx = makeCtx({ versioning });
+    await buildSignalHandlers().workspace_history({ sha: "abad1de" }, "README.md\n+new line", ctx);
+    expect(calls.filter((c) => c.method === "restore")).toHaveLength(0);
+  });
+
+  it("workspace_history swallows a thrown restore error", async () => {
     const warnings: object[] = [];
     const versioning = {
       restore: async () => {
@@ -677,7 +684,9 @@ describe("buildSignalHandlers", () => {
         debug: () => {},
       },
     });
-    await expect(buildSignalHandlers().workspace_restore({ sha: "abad1de" }, "ok", ctx)).resolves.toBeUndefined();
+    await expect(
+      buildSignalHandlers().workspace_history({ sha: "abad1de", restore: true }, "ok", ctx),
+    ).resolves.toBeUndefined();
     expect(warnings).toHaveLength(1);
   });
 

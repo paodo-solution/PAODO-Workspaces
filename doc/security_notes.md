@@ -115,12 +115,11 @@ Neither miss was visible from any one file.
 - No link can be created on a drive: the cage's seccomp profile refuses the syscalls, so a link left on a drive cannot lead another agent's cage, or the app, elsewhere. Cage mounts are volume subpaths named by app-made ids only, because Docker follows links inside a subpath
 - `AGENTS.md` and `.skills/*.json` are read as regular files only, checked on the opened descriptor
 - The file watcher does not follow symlinks
-- File tools reject paths outside `/workspace` lexically. `file_read`, `file_write`, `file_edit` and `list_directory` run inside the container, so they follow symlinks to container-internal paths (e.g. `/etc/passwd`) — they can reach nothing the agent cannot already reach as `dev`
-- Glob tool rejects absolute path patterns
+- The agent works on files through its shell, inside the container as `dev`: it can reach nothing that user cannot. `workspace_history` rejects paths outside `/workspace` lexically
 
 **Agent**
 
-- SSRF protection in the credential proxy (`lib/infra/proxy/destinationGuard.ts`): DNS-resolved IP validation blocks private, loopback, CGNAT, cloud-metadata, and IPv6 local ranges (including IPv4-mapped forms) before any request is made. All container egress, including `http_get` (curl inside the container), goes through it
+- SSRF protection in the credential proxy (`lib/infra/proxy/destinationGuard.ts`): DNS-resolved IP validation blocks private, loopback, CGNAT, cloud-metadata, and IPv6 local ranges (including IPv4-mapped forms) before any request is made. All container egress, including the agent's `curl`, goes through it
 - Agent-to-agent calls require an explicit graph edge
 
 **Auth**

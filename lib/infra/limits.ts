@@ -56,12 +56,6 @@ export const APT_REPLAY_TIMEOUT_MS = 5 * 60_000;
 // container carries on with its own proxy settings. One tiny package; only a stall reaches this.
 export const PROXY_RELAY_INSTALL_TIMEOUT_MS = 2 * 60_000;
 
-// ---- File reads — lib/agent/tools/fileRead.ts ----
-
-// Max bytes one `file_read` pulls in, sized for LLM context; page past it with offset/limit. Enforced
-// before reading (`head -c` in the container), never after.
-export const MAX_FILE_READ_BYTES = 400_000;
-
 // ---- Workspace instructions — lib/agent/promptContext.ts ----
 
 // AGENTS.md goes into every system prompt; one this size or larger (~25k tokens) is skipped, never truncated.
