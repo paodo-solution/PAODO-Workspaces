@@ -162,7 +162,7 @@ describe("ExecCommandTool run_in_background", () => {
     expect(result).toContain("Stop it with: kill -- -4242");
   });
 
-  it("falls back to pkill when the task's pgid could not be captured", async () => {
+  it("gives no stop hint when the task's pgid could not be captured", async () => {
     const untracked: BackgroundExecFn = async () => ({ taskId: "task-9", logFile: "/tmp/paodo-tasks/task-9.output" });
     const tool = makeTool(fakeExec({ code: 0 }), untracked);
     const result = await tool.invoke({
@@ -170,8 +170,8 @@ describe("ExecCommandTool run_in_background", () => {
       command: "npm run dev",
       run_in_background: true,
     });
-    expect(result).toContain("pkill -f");
-    expect(result).not.toContain("kill -- -");
+    expect(result).not.toContain("Stop it with");
+    expect(result).toContain("tail -n 200 /tmp/paodo-tasks/task-9.output.");
   });
 
   // Even if the signal is already aborted, a background launch is unaffected — no kill path applies.

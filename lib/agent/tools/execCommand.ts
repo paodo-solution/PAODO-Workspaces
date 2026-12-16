@@ -94,12 +94,12 @@ export class ExecCommandTool extends StructuredTool<typeof schema> {
         this.broadcast(
           JSON.stringify({ type: "stdout", data: `\n[background] started task ${taskId} → ${logFile}\n` }),
         );
-        // Without a pgid the task is untracked; pkill on the command line is the agent's only handle on it.
-        const stop = pgid !== undefined ? `kill -- -${pgid}` : "pkill -f '<part of the command>'";
+        // Without a pgid there is no stop hint: the agent finds the process with ps, like any other.
+        const stop = pgid !== undefined ? ` Stop it with: kill -- -${pgid}` : "";
         return (
           `Command running in background with task ID: ${taskId}\n` +
           `Output is being written to: ${logFile}\n` +
-          `Read it with: tail -n 200 ${logFile}. Stop it with: ${stop}`
+          `Read it with: tail -n 200 ${logFile}.${stop}`
         );
       } catch (err) {
         return `Error: failed to start background command\n${String(err)}`;
