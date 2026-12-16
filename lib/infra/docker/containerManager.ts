@@ -26,7 +26,7 @@ import { workspaceHomeDir, workspaceHomeSeededMarker, workspaceHomeSubpath } fro
 import { readAptRecipe } from "../aptRecipe";
 import { APT_CLEANUP_SCRIPT, APT_KEEP_ARGS, APT_KEEP_PREPARE } from "../../workspace/apt";
 import { captureDebs, installSavedDebs, missingPackages } from "./aptDebsTransfer";
-import { BackgroundTaskManager, type BackgroundTask } from "./backgroundTaskManager";
+import { BackgroundTaskManager, type BackgroundStart, type BackgroundTask } from "./backgroundTaskManager";
 import { ProxyNetworkManager } from "./proxyNetworkManager";
 import { capacityProfile } from "../capacityProfile";
 import { runtimeMode } from "../runtimeMode";
@@ -146,7 +146,7 @@ export class ContainerManager implements IContainerManager {
     this.proxy = new ProxyNetworkManager(docker);
   }
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  // Runs driving each workspace; > 0 means never idle. A counter (not a flag) so nested call_agent
+  // Runs driving each workspace; > 0 means never idle. A counter (not a flag) so nested external_agent
   // and concurrent runs nest cleanly — suppressed on run start, re-armed on run end.
   private activeRuns = new Map<string, number>();
   // Serializes run/start/stop per workspace. Concurrent ensure() calls share one promise; an in-flight
@@ -250,7 +250,7 @@ export class ContainerManager implements IContainerManager {
       () => {
         if (hasTasks) void this.scheduleReaper(workspaceId, true);
         else {
-          void this.stop(workspaceId, "no live tasks — idle").catch((err) => {
+          void this.stopIfStillIdle(workspaceId).catch((err) => {
             log.warn({ err, workspaceId }, "idle container stop failed");
           });
         }
@@ -262,6 +262,16 @@ export class ContainerManager implements IContainerManager {
     const prev = this.idleTimers.get(workspaceId);
     if (prev) clearTimeout(prev);
     this.idleTimers.set(workspaceId, t);
+  }
+
+  // The idle window ran out. Stop only if a fresh scan still finds nothing: a process the agent detached may
+  // have become adoptable since the window was armed, and the container never kills what the app would show.
+  private async stopIfStillIdle(workspaceId: string): Promise<void> {
+    if ((this.activeRuns.get(workspaceId) ?? 0) > 0) return;
+    const live = await this.background.reconcile(workspaceId);
+    if ((this.activeRuns.get(workspaceId) ?? 0) > 0) return;
+    if (live.length) return this.scheduleReaper(workspaceId, false);
+    await this.stop(workspaceId, "no live tasks — idle");
   }
 
   // Env for a single command, recomputed per exec so a secret change reaches the very next command.
@@ -916,11 +926,7 @@ export class ContainerManager implements IContainerManager {
 
   // Detached, long-lived background processes (dev servers etc.) — delegated to BackgroundTaskManager.
   // ensure() runs first so the container is up before the collaborator issues its in-container launch.
-  async startBackground(
-    workspaceId: string,
-    workspaceDir: string,
-    command: string,
-  ): Promise<{ taskId: string; logFile: string }> {
+  async startBackground(workspaceId: string, workspaceDir: string, command: string): Promise<BackgroundStart> {
     await this.ensure(workspaceId, workspaceDir);
     // A task keeps the env it started with; that can't outlive a revoked secret, because the token is
     // inert once the proxy drops its rule.

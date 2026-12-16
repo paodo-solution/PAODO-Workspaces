@@ -76,6 +76,19 @@ describe("ContainerManager background tasks", () => {
     expect(launchScript).not.toContain("python3 -m http.server 8080");
   });
 
+  // The agent stops its own tasks with `kill -- -<pgid>`, so the launch must hand the pgid back.
+  it("returns the task's pgid from the launch", async () => {
+    const { pgid } = await mgr.startBackground("ws1", "/w", "npm run dev");
+    expect(pgid).toBe(4242);
+  });
+
+  it("returns no pgid when the pidfile never appeared, as the task is then untracked", async () => {
+    ({ mgr } = makeManager({ pgid: "" }));
+    const started = await mgr.startBackground("ws1", "/w", "npm run dev");
+    expect(started.pgid).toBeUndefined();
+    expect(mgr.listBackground("ws1")).toHaveLength(0);
+  });
+
   it("tracks the started task with its self-reported pgid, visible via listBackground", async () => {
     const { taskId } = await mgr.startBackground("ws1", "/w", "npm run dev");
     const tasks = mgr.listBackground("ws1");
@@ -296,5 +309,34 @@ describe("ContainerManager background-task rehydration", () => {
     const { mgr } = makeManager({ scanOut: "" });
     await rehydrate(mgr, "ws1");
     expect(mgr.listBackground("ws1")).toHaveLength(0);
+  });
+});
+
+// The same scan feeds the app's badge and the agent's prompt line, so both count what the agent detached itself.
+describe("ContainerManager adopted background processes", () => {
+  const ps = [
+    "    1     0     1  1000 Ss       600 /sbin/docker-init -- sleep infinity",
+    "    7     1     7  1000 S        600 sleep infinity",
+    " 7001     1  7001  1000 S        120 npm run dev",
+    "  175     1     8  1000 S         40 bash -c nohup python3 -m http.server 8765 > /tmp/s.log 2>&1 &",
+    "  177   175     8  1000 S         40 python3 -m http.server 8765",
+  ].join("\n");
+
+  it("lists a group the agent detached with `&` next to a pidfile task, each once", async () => {
+    const { mgr } = makeManager({ scanOut: `${taskLine("task-aaa", 7001, "npm run dev")}\n--paodo-ps--\n${ps}` });
+    const live = await mgr.listBackgroundLive("ws1");
+    expect(live.map((t) => [t.taskId, t.command])).toEqual([
+      ["task-aaa", "npm run dev"],
+      ["pg-8", "python3 -m http.server 8765"],
+    ]);
+    expect(live.find((t) => t.taskId === "pg-8")?.logFile).toBeUndefined();
+    expect(mgr.listBackground("ws1")).toHaveLength(2);
+  });
+
+  it("stops an adopted group by its process group", async () => {
+    const { mgr, execCalls } = makeManager({ scanOut: `--paodo-ps--\n${ps}` });
+    await mgr.listBackgroundLive("ws1");
+    expect(await mgr.stopBackground("ws1", "pg-8")).toBe(true);
+    expect(execCalls.at(-1)?.join(" ")).toContain("kill -KILL -8");
   });
 });

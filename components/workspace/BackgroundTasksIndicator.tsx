@@ -43,7 +43,8 @@ export default function BackgroundTasksIndicator({ workspaceId, poke }: { worksp
   }, [hasTasks, refetch]);
 
   if (!commands.length) return null;
-  const label = `${commands.length} background task${commands.length > 1 ? "s" : ""} running`;
+  // Same count and wording as the line the agent gets in its prompt (lib/agent/promptContext.ts).
+  const label = `${commands.length} background process${commands.length > 1 ? "es" : ""} running`;
   return (
     <span
       className="font-mono text-[12.5px] leading-[1.4] text-primary-2 px-0.5 select-none"

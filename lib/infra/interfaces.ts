@@ -3,7 +3,7 @@
 import type { DomainAllowlist, Workspace } from "../workspace/types";
 import type { ReasoningEffort } from "../models/llmSelection";
 import type { DockerResult, DockerStdin } from "./docker/dockerClient";
-import type { BackgroundTask } from "./docker/backgroundTaskManager";
+import type { BackgroundStart, BackgroundTask } from "./docker/backgroundTaskManager";
 
 /** Read capabilities used by agent/runtime consumers. */
 export interface IWorkspaceReader {
@@ -162,11 +162,7 @@ export interface IContainerExec {
 /** Detached, long-lived background processes (dev servers etc.) tracked across turns. */
 export interface IBackgroundTasks {
   /** Launch a command detached from the exec kill path (dev servers etc.); returns its taskId + log path. */
-  startBackground(
-    workspaceId: string,
-    workspaceDir: string,
-    command: string,
-  ): Promise<{ taskId: string; logFile: string }>;
+  startBackground(workspaceId: string, workspaceDir: string, command: string): Promise<BackgroundStart>;
   /** Kill a tracked background process by taskId; false if none tracked for the workspace. */
   stopBackground(workspaceId: string, taskId: string): Promise<boolean>;
   /** Running background tasks for a workspace (for context surfacing / management across turns). */

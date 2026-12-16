@@ -1,9 +1,10 @@
-// Tracks the agent's background processes (dev servers). Each runs in its own session, so it outlives runs and
-// the exec kill path never reaches it. Bookkeeping and scripts only; the caller ensures the container.
+// Tracks what runs in the background of a workspace: tasks launched with run_in_background, plus any group the
+// agent detached itself (`&`, nohup, a daemon), adopted from `ps`. Bookkeeping only; the caller ensures the container.
 import { randomUUID } from "crypto";
 import { createLogger } from "../logger";
 import { broadcastToWorkspace } from "../realtime/wsHub";
 import type { IDockerClient } from "./dockerClient";
+import { AGENT_UID, PS_COLUMNS, detachedGroups, parsePs } from "./detachedProcesses";
 import { containerName } from "./naming";
 
 const log = createLogger("container");
@@ -22,14 +23,26 @@ const TASK_DIR = "/tmp/paodo-tasks";
 // so no single background process keeps a container alive forever.
 const CONTAINER_TASK_MAX_MS = 24 * 60 * 60 * 1000;
 
-// One agent-launched background process (dev server etc.). pgid == the pid of the setsid
-// session leader, so `kill -KILL -<pgid>` takes down the process and every child it spawned.
+// Separates the pidfile lines from the `ps` listing in one scan's output.
+const PS_MARKER = "--paodo-ps--";
+// A detached group younger than this isn't adopted: it skips throwaway processes and a launch still in flight.
+const MIN_DETACHED_AGE_SEC = 2;
+
+// One background process group, so `kill -KILL -<pgid>` takes down the process and every child it spawned.
+// Adopted groups (taskId `pg-<pgid>`) have no log file: the agent chose where their output goes.
 export interface BackgroundTask {
   taskId: string;
   pgid: number;
-  logFile: string;
+  logFile?: string;
   command: string;
   startedAt: number; // epoch ms; drives the per-task cap, persisted via .started to survive a restart
+}
+
+/** What a launch reports; pgid is missing when the process could not be tracked. */
+export interface BackgroundStart {
+  taskId: string;
+  logFile: string;
+  pgid?: number;
 }
 
 export class BackgroundTaskManager {
@@ -43,11 +56,7 @@ export class BackgroundTaskManager {
 
   // Launches detached (setsid, no --wait) with output to a log file, and returns at once. The command is
   // passed as argv $1, never interpolated; the process keeps `env` (secret tokens) for its lifetime.
-  async start(
-    workspaceId: string,
-    command: string,
-    env: Record<string, string> = {},
-  ): Promise<{ taskId: string; logFile: string }> {
+  async start(workspaceId: string, command: string, env: Record<string, string> = {}): Promise<BackgroundStart> {
     const name = containerName(workspaceId);
     const taskId = randomUUID();
     const logFile = `${TASK_DIR}/${taskId}.output`;
@@ -56,6 +65,7 @@ export class BackgroundTaskManager {
     const startedFile = `${TASK_DIR}/${taskId}.started`;
     const startedAt = Date.now();
     let stage = "launch_process";
+    let tracked: number | undefined;
 
     try {
       // Same group-leader idiom as execStreaming, so the recorded pid is the server. .cmd and .started let
@@ -83,6 +93,7 @@ export class BackgroundTaskManager {
       );
       const pgid = parseInt(read.stdout, 10);
       if (!read.code && Number.isInteger(pgid)) {
+        tracked = pgid;
         let tasks = this.tasks.get(workspaceId);
         if (!tasks) this.tasks.set(workspaceId, (tasks = new Map()));
         tasks.set(taskId, { taskId, pgid, logFile, command, startedAt });
@@ -122,7 +133,7 @@ export class BackgroundTaskManager {
       );
       throw err;
     }
-    return { taskId, logFile };
+    return { taskId, logFile, ...(tracked !== undefined ? { pgid: tracked } : {}) };
   }
 
   // Group-kills a tracked task, children included; false only if the task isn't tracked. Bookkeeping
@@ -210,9 +221,7 @@ export class BackgroundTaskManager {
   async listLive(workspaceId: string): Promise<BackgroundTask[]> {
     const live = await this.scanLiveTasks(workspaceId);
     if (!live) return this.list(workspaceId);
-    this.rehydrated.add(workspaceId);
-    if (live.size) this.tasks.set(workspaceId, live);
-    else this.tasks.delete(workspaceId);
+    this.replace(workspaceId, live);
     return [...live.values()];
   }
 
@@ -221,9 +230,7 @@ export class BackgroundTaskManager {
   async reconcile(workspaceId: string): Promise<BackgroundTask[]> {
     const live = await this.scanLiveTasks(workspaceId);
     if (!live) return this.list(workspaceId);
-    this.rehydrated.add(workspaceId);
-    if (live.size) this.tasks.set(workspaceId, live);
-    else this.tasks.delete(workspaceId);
+    this.replace(workspaceId, live);
 
     const now = Date.now();
     const survivors: BackgroundTask[] = [];
@@ -248,8 +255,17 @@ export class BackgroundTaskManager {
     return survivors;
   }
 
-  // One `kill -0` scan of the pidfiles → the live task map (dead groups are skipped, so this also
-  // prunes). Line: "taskId<TAB>pgid<TAB>started<TAB>base64(command)". Null on any exec failure.
+  // The new live map replaces the old one; any open UI is told when the set of groups changed.
+  private replace(workspaceId: string, live: Map<string, BackgroundTask>): void {
+    this.rehydrated.add(workspaceId);
+    const before = [...(this.tasks.get(workspaceId)?.keys() ?? [])].sort().join();
+    if (live.size) this.tasks.set(workspaceId, live);
+    else this.tasks.delete(workspaceId);
+    if ([...live.keys()].sort().join() !== before) notifyTasksChanged(workspaceId);
+  }
+
+  // One exec: a `kill -0` pass over the pidfiles ("taskId<TAB>pgid<TAB>started<TAB>base64(command)"), then
+  // `ps` to adopt groups the agent detached itself. Null on any exec failure.
   private async scanLiveTasks(workspaceId: string): Promise<Map<string, BackgroundTask> | null> {
     const scan =
       `shopt -s nullglob; for p in ${TASK_DIR}/*.pid; do ` +
@@ -258,7 +274,8 @@ export class BackgroundTaskManager {
       `id=$(basename "$p" .pid); ` +
       `started=$(cat "${TASK_DIR}/$id.started" 2>/dev/null); ` +
       `cmd=$(cat "${TASK_DIR}/$id.cmd" 2>/dev/null | base64 | tr -d "\\n"); ` +
-      `printf '%s\\t%s\\t%s\\t%s\\n' "$id" "$pgid" "$started" "$cmd"; done`;
+      `printf '%s\\t%s\\t%s\\t%s\\n' "$id" "$pgid" "$started" "$cmd"; done; ` +
+      `echo ${PS_MARKER}; ps -ww -eo ${PS_COLUMNS} 2>/dev/null || true`;
     const res = await this.docker
       .exec(containerName(workspaceId), ["/bin/bash", "-c", scan], { trimStdout: true })
       .catch((err) => {
@@ -278,7 +295,10 @@ export class BackgroundTaskManager {
     }
     const tasks = new Map<string, BackgroundTask>();
     if (!res.stdout) return tasks;
-    for (const line of res.stdout.split("\n")) {
+    const lines = res.stdout.split("\n");
+    const marker = lines.indexOf(PS_MARKER);
+    const psListing = marker < 0 ? "" : lines.slice(marker + 1).join("\n");
+    for (const line of marker < 0 ? lines : lines.slice(0, marker)) {
       const [taskId, pgidStr, startedStr, cmdB64] = line.split("\t");
       const pgid = parseInt(pgidStr, 10);
       if (!taskId || !Number.isInteger(pgid)) continue;
@@ -287,6 +307,16 @@ export class BackgroundTaskManager {
       const startedAt = Number.isInteger(startedSec) ? startedSec * 1000 : Date.now();
       const command = cmdB64 ? Buffer.from(cmdB64, "base64").toString("utf8") : "(unknown — recovered after restart)";
       tasks.set(taskId, { taskId, pgid, logFile: `${TASK_DIR}/${taskId}.output`, command, startedAt });
+    }
+    const tracked = new Set([...tasks.values()].map((t) => t.pgid));
+    const now = Date.now();
+    for (const group of detachedGroups(parsePs(psListing), {
+      uid: AGENT_UID,
+      minAgeSec: MIN_DETACHED_AGE_SEC,
+      skipPgids: tracked,
+    })) {
+      const taskId = `pg-${group.pgid}`;
+      tasks.set(taskId, { taskId, pgid: group.pgid, command: group.command, startedAt: now - group.ageSec * 1000 });
     }
     return tasks;
   }

@@ -99,6 +99,26 @@ describe("task-aware idle reaping", () => {
     await vi.advanceTimersByTimeAsync(IDLE_MS);
     expect(cmdCalls).toContainEqual(["stop", "ws_ws1"]);
   });
+
+  // The run-end scan can come too soon to adopt a server the agent just left running with `&`.
+  it("rescans before stopping, so a process detached at the end of a run keeps the container warm", async () => {
+    let scan = "";
+    const { mgr, cmdCalls } = makeManager(() => scan);
+    mgr.noteRunStart("ws1");
+    mgr.noteRunEnd("ws1");
+    await vi.advanceTimersByTimeAsync(0);
+
+    scan =
+      "--paodo-ps--\n    1     0     1  1000 Ss  130 /sbin/docker-init -- sleep infinity\n  175     1   175  1000 S  120 python3 server.py";
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(stopped(cmdCalls)).toBe(false);
+    expect(mgr.listBackground("ws1").map((t) => t.command)).toEqual(["python3 server.py"]);
+
+    scan = "";
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(cmdCalls).toContainEqual(["stop", "ws_ws1"]);
+  });
 });
 
 describe("per-task 24h cap", () => {
