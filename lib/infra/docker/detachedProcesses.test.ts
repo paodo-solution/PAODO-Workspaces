@@ -8,7 +8,7 @@ const BASE = `
   523     0   523  1000 Rs         0 ps -ww -eo pid=,ppid=,pgid=,uid=,stat=,etimes=,args=
 `;
 
-const find = (listing: string, minAgeSec = 5) => detachedGroups(parsePs(BASE + listing), { uid: AGENT_UID, minAgeSec });
+const find = (listing: string) => detachedGroups(parsePs(BASE + listing), AGENT_UID);
 
 describe("parsePs", () => {
   it("reads every column and keeps the full command line", () => {
@@ -103,16 +103,22 @@ describe("detachedGroups", () => {
     expect(find(listing)).toEqual([{ pgids: [353], command: "python3 server.py", ageSec: 29 }]);
   });
 
-  it("ignores root and nobody, zombies, and groups younger than the minimum age", () => {
+  it("ignores root and nobody, and zombies", () => {
     expect(
       find(`
   390     0   390     0 Ss        50 sleep 50
   400     1   400     0 S         50 apt-get install -y jq
   410     1   410 65534 S        500 tinyproxy -c /etc/paodo-relay/tinyproxy.conf
   420     1   420  1000 Z         60 [python3] <defunct>
-  430     1   430  1000 S          2 python3 just_started.py
 `),
     ).toEqual([]);
+  });
+
+  // The scan runs right after each command, so a server launched by it is listed at once.
+  it("lists a server detached a moment ago", () => {
+    expect(find(`  430     1   430  1000 S          0 python3 just_started.py\n`)).toEqual([
+      { pgids: [430], command: "python3 just_started.py", ageSec: 0 },
+    ]);
   });
 
   it("keeps an agent's own `sleep infinity` started later than the container", () => {

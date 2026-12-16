@@ -31,6 +31,9 @@ export type StreamingExecFn = (
   opts: { onStdout: (chunk: string) => void; onStderr: (chunk: string) => void; signal?: AbortSignal },
 ) => Promise<{ code: number | null }>;
 
+// Rescans what runs detached in the workspace (process trees from `ps`), refreshing the app's badge too.
+export type BackgroundScanFn = () => Promise<{ command: string; pgids: number[] }[]>;
+
 // Opens a sink for one command's over-cap output. Called lazily — only once a command has already
 // blown the inline cap, so the common case never spawns the extra process this needs.
 export type OutputSinkFn = (runId: string) => OutputSink;

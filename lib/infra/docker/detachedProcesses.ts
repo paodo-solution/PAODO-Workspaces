@@ -53,7 +53,7 @@ function program(args: string): string {
 
 // A tree is rooted at a process tini adopted (ppid 1), not at a live `docker exec` (ppid 0). A tree sharing a
 // group with a command still in progress doesn't count until that command ends.
-export function detachedGroups(rows: PsRow[], opts: { uid: number; minAgeSec: number }): DetachedGroup[] {
+export function detachedGroups(rows: PsRow[], uid: number): DetachedGroup[] {
   const byPid = new Map(rows.map((r) => [r.pid, r]));
   const init = byPid.get(1);
   const rootOf = (row: PsRow): number | undefined => {
@@ -72,7 +72,7 @@ export function detachedGroups(rows: PsRow[], opts: { uid: number; minAgeSec: nu
   const trees = new Map<number, PsRow[]>();
   const attached = new Set<number>();
   for (const row of rows) {
-    if (row.pid === 1 || row.uid !== opts.uid || row.stat.startsWith("Z") || isKeepAlive(row)) continue;
+    if (row.pid === 1 || row.uid !== uid || row.stat.startsWith("Z") || isKeepAlive(row)) continue;
     const root = rootOf(row);
     if (root === undefined) {
       attached.add(row.pgid);
@@ -89,7 +89,6 @@ export function detachedGroups(rows: PsRow[], opts: { uid: number; minAgeSec: nu
     if (pgids.some((g) => attached.has(g))) continue;
     const oldestFirst = [...members].sort((a, b) => b.etimes - a.etimes || a.pid - b.pid);
     const ageSec = oldestFirst[0].etimes;
-    if (ageSec < opts.minAgeSec) continue;
     const named = oldestFirst.find((r) => !SHELLS.has(program(r.args))) ?? oldestFirst[0];
     found.push({ pgids, command: named.args.slice(0, MAX_COMMAND_CHARS), ageSec });
   }

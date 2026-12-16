@@ -70,6 +70,14 @@ describe("ContainerManager background processes", () => {
     expect(mgr.listBackground("ws2")).toHaveLength(0);
   });
 
+  // The UI reads the list the scans after each command and each reaper poll keep fresh, at no `ps` of its own.
+  it("serves the UI from the last scan, scanning only once after an app restart", async () => {
+    const { mgr, execCalls } = makeManager();
+    expect(await mgr.listBackgroundKnown("ws1")).toHaveLength(2);
+    expect(await mgr.listBackgroundKnown("ws1")).toHaveLength(2);
+    expect(scans(execCalls)).toBe(1);
+  });
+
   it("rescans once per workspace on reattach, and again after stop()", async () => {
     const { mgr, execCalls } = makeManager();
     await rehydrate(mgr, "ws1");

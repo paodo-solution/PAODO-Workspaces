@@ -163,7 +163,9 @@ export interface IContainerExec {
 export interface IBackgroundTasks {
   /** The last scan's groups, for the agent's context. */
   listBackground(workspaceId: string): BackgroundTask[];
-  /** Safe read for UI: rescan and return what runs (no kill — the reaper owns the cap). */
+  /** For the UI: the last scan's groups, scanning once after an app restart. */
+  listBackgroundKnown(workspaceId: string): Promise<BackgroundTask[]>;
+  /** Rescan and return what runs (no kill — the reaper owns the cap). */
   listBackgroundLive(workspaceId: string): Promise<BackgroundTask[]>;
   /** Authoritative liveness pass: rescan and kill over-cap; returns survivors. */
   reconcileBackgroundTasks(workspaceId: string): Promise<BackgroundTask[]>;

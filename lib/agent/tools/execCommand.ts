@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createLogger } from "../../infra/logger";
 import { checkFreeSpace, RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
-import type { StreamingExecFn, ExecConfig, OutputSinkFn } from "../interfaces";
+import type { StreamingExecFn, ExecConfig, OutputSinkFn, BackgroundScanFn } from "../interfaces";
 import { ExecOutput } from "./execOutput";
 import { egressBlockMessage, type EgressPolicy } from "./egressBlock";
 
@@ -33,6 +33,18 @@ function stderrTail(output: ExecOutput): string {
 
 // Maps known stderr signatures to actionable user guidance appended to the tool result.
 // Returns "" when stderr is empty so callers can filter it out cleanly.
+// Past this many processes the note gives a count rather than every command line.
+const MAX_LISTED_BACKGROUND = 10;
+
+function describeBackground(tasks: { command: string; pgids: number[] }[]): string {
+  if (!tasks.length) return "Nothing runs in the background now.";
+  const listed = tasks
+    .slice(0, MAX_LISTED_BACKGROUND)
+    .map((t) => `${t.command} (pgid${t.pgids.length > 1 ? "s" : ""} ${t.pgids.join(" ")})`);
+  const more = tasks.length > MAX_LISTED_BACKGROUND ? `; and ${tasks.length - MAX_LISTED_BACKGROUND} more` : "";
+  return `Running in the background now: ${listed.join("; ")}${more}.`;
+}
+
 function diagnoseStderr(stderr: string): string {
   const trimmed = stderr.trim();
   if (!trimmed) return "";
@@ -66,8 +78,27 @@ export class ExecCommandTool extends StructuredTool<typeof schema> {
     private readonly openOutputSink: OutputSinkFn,
     /** Read at failure time, so the note reflects the settings now, not at run start. */
     private readonly egressPolicy?: () => EgressPolicy | undefined,
+    private readonly scanBackground?: BackgroundScanFn,
   ) {
     super();
+  }
+
+  // What the agent last heard runs in the background during this run; one tool instance lives one run.
+  private toldBackground = describeBackground([]);
+
+  // A note only when the list changed since the agent last heard, so a server it launches or stops shows up
+  // in that very result. Appended at the end of history, so the prompt cache is untouched.
+  private async backgroundNote(): Promise<string> {
+    if (!this.scanBackground) return "";
+    const live = await this.scanBackground().catch((err) => {
+      this.log.warn({ err }, "background scan after a command failed");
+      return undefined;
+    });
+    if (!live) return "";
+    const now = describeBackground(live);
+    if (now === this.toldBackground) return "";
+    this.toldBackground = now;
+    return `[background] ${now}`;
   }
 
   protected async _call(
@@ -178,9 +209,11 @@ export class ExecCommandTool extends StructuredTool<typeof schema> {
           this.broadcast(JSON.stringify({ type: "stderr", data: text }));
         },
       })
-        .then(({ code }) => {
+        .then(async ({ code }) => {
           if (settled) return;
           this.broadcast(JSON.stringify({ type: "exec_done", exitCode: code }));
+          const backgroundNote = await this.backgroundNote();
+          if (settled) return;
           // A leading Error line marks non-zero exits for the agent and the usage dashboard.
           const failed = typeof code === "number" && code !== 0;
           const errorLine = failed ? `Error: command exited with code ${code}` : "";
@@ -190,7 +223,7 @@ export class ExecCommandTool extends StructuredTool<typeof schema> {
             ? [output.overflowNotice(), diagnoseStderr(output.stderrText())]
             : [output.stdoutText().trim(), diagnoseStderr(output.stderrText())];
           const egressNote = failed ? egressBlockMessage(this.egressPolicy?.(), stderrTail(output), command) : "";
-          const parts = [errorLine, ...body, egressNote].filter(Boolean);
+          const parts = [errorLine, ...body, egressNote, backgroundNote].filter(Boolean);
           finish(parts.join("\n") || "Command executed successfully with no output.");
         })
         .catch((err) => {

@@ -15,8 +15,6 @@ function notifyTasksChanged(workspaceId: string): void {
 
 // A group is killed once it has run this long, so no background process keeps a container up forever.
 const CONTAINER_TASK_MAX_MS = 24 * 60 * 60 * 1000;
-// A detached group younger than this isn't listed: it skips throwaway processes and a launch still in flight.
-const MIN_DETACHED_AGE_SEC = 2;
 
 /** One detached process tree; killing each of its groups takes down the process and every child it spawned. */
 export interface BackgroundTask {
@@ -47,6 +45,12 @@ export class BackgroundTaskManager {
   async rehydrate(workspaceId: string): Promise<void> {
     if (this.scanned.has(workspaceId)) return;
     await this.listLive(workspaceId);
+  }
+
+  /** The last scan, scanning only if this process never has: a UI read costs no `ps`. */
+  async known(workspaceId: string): Promise<BackgroundTask[]> {
+    await this.rehydrate(workspaceId);
+    return this.list(workspaceId);
   }
 
   /** Rescans without killing anything, so a UI read stays side-effect-free. */
@@ -114,7 +118,7 @@ export class BackgroundTaskManager {
       return null;
     }
     const now = Date.now();
-    return detachedGroups(parsePs(res.stdout), { uid: AGENT_UID, minAgeSec: MIN_DETACHED_AGE_SEC }).map((g) => ({
+    return detachedGroups(parsePs(res.stdout), AGENT_UID).map((g) => ({
       pgids: g.pgids,
       command: g.command,
       startedAt: now - g.ageSec * 1000,

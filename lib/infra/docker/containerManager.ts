@@ -928,7 +928,12 @@ export class ContainerManager implements IContainerManager {
     return this.background.list(workspaceId);
   }
 
-  // Safe read for the UI: rescans without the reaper's cap-kill, so a GET stays side-effect-free.
+  // For the UI: the list as the last scan left it (after each agent command, each run, each reaper poll).
+  async listBackgroundKnown(workspaceId: string): Promise<BackgroundTask[]> {
+    return this.background.known(workspaceId);
+  }
+
+  // Rescans without the reaper's cap-kill; the agent's exec tool calls it after each command.
   async listBackgroundLive(workspaceId: string): Promise<BackgroundTask[]> {
     return this.background.listLive(workspaceId);
   }

@@ -398,3 +398,39 @@ describe("ExecCommandTool egress note", () => {
     expect(result).toContain("Cannot reach example.com: internet access is off for this workspace.");
   });
 });
+
+describe("ExecCommandTool background note", () => {
+  const tool = (scan: () => Promise<{ command: string; pgids: number[] }[]>) =>
+    new ExecCommandTool(
+      fakeExec({ stdout: "ok\n", code: 0 }),
+      () => {},
+      { silenceTimeoutMs: 60_000, maxTimeoutMs: 60_000 },
+      "/workspace/test",
+      fakeSink().fn,
+      undefined,
+      scan,
+    );
+  const run = (t: ExecCommandTool) => t.invoke({ description: "Run the test command", command: "true" });
+
+  it("says nothing while nothing runs in the background", async () => {
+    expect(await run(tool(async () => []))).toBe("ok");
+  });
+
+  // The agent learns about a server in the result of the very command that launched it, and only once.
+  it("lists what runs once it changed, then stays quiet until it changes again", async () => {
+    let live = [{ command: "python3 api.py --port 8800", pgids: [1070, 1234] }];
+    const t = tool(async () => live);
+
+    expect(await run(t)).toBe(
+      "ok\n[background] Running in the background now: python3 api.py --port 8800 (pgids 1070 1234).",
+    );
+    expect(await run(t)).toBe("ok");
+
+    live = [];
+    expect(await run(t)).toBe("ok\n[background] Nothing runs in the background now.");
+  });
+
+  it("leaves the result alone when the scan fails", async () => {
+    expect(await run(tool(async () => Promise.reject(new Error("docker down"))))).toBe("ok");
+  });
+});

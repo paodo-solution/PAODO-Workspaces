@@ -42,6 +42,7 @@ function fakeContainerManager(execCalls: string[][]): IContainerManager {
       close: () => {},
     }),
     listBackground: () => [],
+    listBackgroundKnown: async () => [],
     listBackgroundLive: async () => [],
     reconcileBackgroundTasks: async () => [],
     stop: async () => {},

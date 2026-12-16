@@ -96,10 +96,11 @@ export function buildTools(
   const broadcast = (msg: string) => broadcastToWorkspace(workspaceId, msg);
   const openOutputSink = (runId: string) => containers.openOutputSink(workspaceId, runId);
   const egressPolicy = () => store.getWorkspace(workspaceId);
+  const scanBackground = () => containers.listBackgroundLive(workspaceId);
 
   const tools = [
     // The one general tool: reading, writing, editing, searching, fetching and stopping tasks all go through it.
-    new ExecCommandTool(streamExec, broadcast, config, workspaceDir, openOutputSink, egressPolicy),
+    new ExecCommandTool(streamExec, broadcast, config, workspaceDir, openOutputSink, egressPolicy, scanBackground),
     // apt_install needs a route out. Dropped from the bound list rather than left to error, so the
     // model cannot even attempt it when the workspace has no network.
     ...(config.internetAccess
