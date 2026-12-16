@@ -2,7 +2,6 @@
 // config, and the combined AgentConfig consumed by buildTools and the runner.
 import type { BaseMessage } from "@langchain/core/messages";
 import type { IWorkspaceVersionRestorer, OutputSink } from "../infra/interfaces";
-import type { BackgroundStart } from "../infra/docker/backgroundTaskManager";
 import type { ReasoningEffort } from "../models/llmSelection";
 import type { ModelGateway } from "./modelGateway";
 
@@ -31,10 +30,6 @@ export type StreamingExecFn = (
   cmd: string[],
   opts: { onStdout: (chunk: string) => void; onStderr: (chunk: string) => void; signal?: AbortSignal },
 ) => Promise<{ code: number | null }>;
-
-// Launches a command detached from the exec kill path (dev servers), returning its taskId, log and pgid.
-// Separate from StreamingExecFn so the streaming/timeout machinery never touches this path.
-export type BackgroundExecFn = (command: string) => Promise<BackgroundStart>;
 
 // Opens a sink for one command's over-cap output. Called lazily — only once a command has already
 // blown the inline cap, so the common case never spawns the extra process this needs.

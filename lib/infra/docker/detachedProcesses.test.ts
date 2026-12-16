@@ -8,8 +8,7 @@ const BASE = `
   523     0   523  1000 Rs         0 ps -ww -eo pid=,ppid=,pgid=,uid=,stat=,etimes=,args=
 `;
 
-const find = (listing: string, minAgeSec = 5, skipPgids?: Set<number>) =>
-  detachedGroups(parsePs(BASE + listing), { uid: AGENT_UID, minAgeSec, skipPgids });
+const find = (listing: string, minAgeSec = 5) => detachedGroups(parsePs(BASE + listing), { uid: AGENT_UID, minAgeSec });
 
 describe("parsePs", () => {
   it("reads every column and keeps the full command line", () => {
@@ -41,7 +40,7 @@ describe("detachedGroups", () => {
   175     1     8  1000 S         40 bash -c cd /tmp && nohup python3 -m http.server 8765 >/tmp/s.log 2>&1 & sleep 0.2
   177   175     8  1000 S         40 python3 -m http.server 8765
 `);
-    expect(groups).toEqual([{ pgid: 8, command: "python3 -m http.server 8765", ageSec: 40 }]);
+    expect(groups).toEqual([{ pgids: [8], command: "python3 -m http.server 8765", ageSec: 40 }]);
   });
 
   it("counts a server and its workers once", () => {
@@ -50,7 +49,24 @@ describe("detachedGroups", () => {
   301   300   300  1000 Sl        89 node worker.js
   302   300   300  1000 Sl        89 node worker.js
 `);
-    expect(groups).toEqual([{ pgid: 300, command: "node server.js", ageSec: 90 }]);
+    expect(groups).toEqual([{ pgids: [300], command: "node server.js", ageSec: 90 }]);
+  });
+
+  // `cd x && setsid nohup server &` backgrounds the whole list: its subshell waits on a server in a new group.
+  it("counts a server started with setsid under a waiting subshell once", () => {
+    const groups = find(`
+ 1233     1  1070  1000 S         77 /bin/bash -c cd /workspace/v2 && setsid nohup python3 api.py --port 8800 >> api.log 2>&1 < /dev/null & sleep 1.5
+ 1234  1233  1234  1000 Ss        77 python3 api.py --port 8800
+`);
+    expect(groups).toEqual([{ pgids: [1070, 1234], command: "python3 api.py --port 8800", ageSec: 77 }]);
+  });
+
+  it("counts two servers backgrounded by one command twice", () => {
+    const groups = find(`
+  600     1   590  1000 S         50 npm run dev
+  601     1   590  1000 S         50 npm run worker
+`);
+    expect(groups.map((g) => g.command)).toEqual(["npm run dev", "npm run worker"]);
   });
 
   it("adopts a program that detached itself into its own group (pg_ctl, setsid)", () => {
@@ -60,8 +76,8 @@ describe("detachedGroups", () => {
   350     1   350  1000 Ss        20 sleep 600
 `);
     expect(groups).toEqual([
-      { pgid: 345, command: "/usr/lib/postgresql/16/bin/postgres -D /workspace/pgdata", ageSec: 80 },
-      { pgid: 350, command: "sleep 600", ageSec: 20 },
+      { pgids: [345], command: "/usr/lib/postgresql/16/bin/postgres -D /workspace/pgdata", ageSec: 80 },
+      { pgids: [350], command: "sleep 600", ageSec: 20 },
     ]);
   });
 
@@ -84,7 +100,7 @@ describe("detachedGroups", () => {
   353   347   353  1000 Ss        30 bash -c (python3 server.py &); sleep 60
 `;
     expect(find(listing + stillRunning)).toEqual([]);
-    expect(find(listing)).toEqual([{ pgid: 353, command: "python3 server.py", ageSec: 29 }]);
+    expect(find(listing)).toEqual([{ pgids: [353], command: "python3 server.py", ageSec: 29 }]);
   });
 
   it("ignores root and nobody, zombies, and groups younger than the minimum age", () => {
@@ -101,12 +117,8 @@ describe("detachedGroups", () => {
 
   it("keeps an agent's own `sleep infinity` started later than the container", () => {
     expect(find(`  500     1   500  1000 S         30 sleep infinity\n`)).toEqual([
-      { pgid: 500, command: "sleep infinity", ageSec: 30 },
+      { pgids: [500], command: "sleep infinity", ageSec: 30 },
     ]);
-  });
-
-  it("leaves out groups already tracked by a pidfile", () => {
-    expect(find(`  600     1   600  1000 S         30 npm run dev\n`, 5, new Set([600]))).toEqual([]);
   });
 
   it("truncates a very long command line", () => {

@@ -26,7 +26,7 @@ import { workspaceHomeDir, workspaceHomeSeededMarker, workspaceHomeSubpath } fro
 import { readAptRecipe } from "../aptRecipe";
 import { APT_CLEANUP_SCRIPT, APT_KEEP_ARGS, APT_KEEP_PREPARE } from "../../workspace/apt";
 import { captureDebs, installSavedDebs, missingPackages } from "./aptDebsTransfer";
-import { BackgroundTaskManager, type BackgroundStart, type BackgroundTask } from "./backgroundTaskManager";
+import { BackgroundTaskManager, type BackgroundTask } from "./backgroundTaskManager";
 import { ProxyNetworkManager } from "./proxyNetworkManager";
 import { capacityProfile } from "../capacityProfile";
 import { runtimeMode } from "../runtimeMode";
@@ -491,8 +491,7 @@ export class ContainerManager implements IContainerManager {
       // An existing container is ALWAYS reused as-is — drift from the image is intended, not stale.
       // Its state is recoverable anyway: /home/dev is durable, and apt packages replay from the recipe.
       if (status === "running") {
-        // An app restart wiped the in-memory task map: rebuild it from pidfiles so a surviving
-        // background process stays visible and stoppable.
+        // An app restart wiped the in-memory list: rescan so a surviving background process stays visible.
         stage = "rehydrate_background_tasks";
         await this.background.rehydrate(workspaceId);
         stage = "reconcile_network";
@@ -924,31 +923,17 @@ export class ContainerManager implements IContainerManager {
     };
   }
 
-  // Detached, long-lived background processes (dev servers etc.) — delegated to BackgroundTaskManager.
-  // ensure() runs first so the container is up before the collaborator issues its in-container launch.
-  async startBackground(workspaceId: string, workspaceDir: string, command: string): Promise<BackgroundStart> {
-    await this.ensure(workspaceId, workspaceDir);
-    // A task keeps the env it started with; that can't outlive a revoked secret, because the token is
-    // inert once the proxy drops its rule.
-    return this.background.start(workspaceId, command, this.execEnv(workspaceId));
-  }
-
-  async stopBackground(workspaceId: string, taskId: string): Promise<boolean> {
-    return this.background.stop(workspaceId, taskId);
-  }
-
+  // Processes the agent detached (dev servers etc.), read from `ps` by BackgroundTaskManager.
   listBackground(workspaceId: string): BackgroundTask[] {
     return this.background.list(workspaceId);
   }
 
-  // Safe read for the UI: rescan pidfiles and prune exited tasks (so a self-exited one clears
-  // promptly), without the reaper's cap-kill — a GET driven by this stays side-effect-free.
+  // Safe read for the UI: rescans without the reaper's cap-kill, so a GET stays side-effect-free.
   async listBackgroundLive(workspaceId: string): Promise<BackgroundTask[]> {
     return this.background.listLive(workspaceId);
   }
 
-  // Authoritative liveness pass: rebuild the map from pidfiles (surfacing tasks from any session),
-  // prune exited ones, kill any past its cap; returns the survivors.
+  // Authoritative liveness pass: rescans and kills any group past its cap; returns the survivors.
   async reconcileBackgroundTasks(workspaceId: string): Promise<BackgroundTask[]> {
     return this.background.reconcile(workspaceId);
   }

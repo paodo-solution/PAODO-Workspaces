@@ -1,4 +1,4 @@
-// Kept warm while a run is active or a background task is verified alive, each task capped at 24h. The idle
+// Kept warm while a run is active or a detached process group is alive, each group capped at 24h. The idle
 // timer is anchored to run start/end, not per exec, so it can never fire mid-run.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ContainerManager } from "./containerManager";
@@ -9,11 +9,12 @@ const IDLE_MS = 2 * 60 * 1000; // idle window
 const POLL_MS = 60 * 1000; // task-liveness poll
 const MAX_MS = 24 * 60 * 60 * 1000; // per-task hard cap
 
-function b64(s: string): string {
-  return Buffer.from(s, "utf8").toString("base64");
+// One detached `ps` row: a group leader adopted by PID 1, run by the agent's uid.
+function psRow(pgid: number, ageSec: number, command: string): string {
+  return `${pgid} 1 ${pgid} 1000 S ${ageSec} ${command}`;
 }
 
-// `scan` returns what the pidfile scan reports (a test can change it between polls). cmdCalls records
+// `scan` returns what `ps` reports (a test can change it between polls). cmdCalls records
 // docker.cmd (stop lives here); execScripts records in-container scripts (the scan and any kills).
 function makeManager(scan: () => string) {
   const cmdCalls: string[][] = [];
@@ -27,7 +28,7 @@ function makeManager(scan: () => string) {
     exec: async (_name, cmdArgs) => {
       const script = cmdArgs.join(" ");
       execScripts.push(script);
-      if (script.includes("kill -0")) return { stdout: scan(), stderr: "", code: 0 };
+      if (cmdArgs[0] === "ps") return { stdout: scan(), stderr: "", code: 0 };
       return OK;
     },
   };
@@ -80,8 +81,7 @@ describe("task-aware idle reaping", () => {
   });
 
   it("keeps a container with a live task warm, then idles once the task exits", async () => {
-    const nowSec = Math.floor(Date.now() / 1000);
-    let scan = `task-aaa\t7001\t${nowSec}\t${b64("npm run dev")}`;
+    let scan = psRow(7001, 60, "npm run dev");
     const { mgr, cmdCalls } = makeManager(() => scan);
 
     mgr.noteRunStart("ws1");
@@ -108,8 +108,7 @@ describe("task-aware idle reaping", () => {
     mgr.noteRunEnd("ws1");
     await vi.advanceTimersByTimeAsync(0);
 
-    scan =
-      "--paodo-ps--\n    1     0     1  1000 Ss  130 /sbin/docker-init -- sleep infinity\n  175     1   175  1000 S  120 python3 server.py";
+    scan = psRow(175, 120, "python3 server.py");
     await vi.advanceTimersByTimeAsync(IDLE_MS);
     expect(stopped(cmdCalls)).toBe(false);
     expect(mgr.listBackground("ws1").map((t) => t.command)).toEqual(["python3 server.py"]);
@@ -121,10 +120,9 @@ describe("task-aware idle reaping", () => {
   });
 });
 
-describe("per-task 24h cap", () => {
-  it("group-kills a task past its cap and drops it from the tracked list", async () => {
-    const overCapSec = Math.floor((Date.now() - MAX_MS - 1000) / 1000);
-    const { mgr, execScripts } = makeManager(() => `task-old\t9100\t${overCapSec}\t${b64("python3 -m http.server")}`);
+describe("per-group 24h cap", () => {
+  it("group-kills a group past its cap and drops it from the list", async () => {
+    const { mgr, execScripts } = makeManager(() => psRow(9100, MAX_MS / 1000 + 1, "python3 -m http.server"));
 
     const survivors = await mgr.reconcileBackgroundTasks("ws1");
     expect(survivors).toHaveLength(0);
@@ -132,23 +130,21 @@ describe("per-task 24h cap", () => {
     expect(mgr.listBackground("ws1")).toHaveLength(0);
   });
 
-  it("keeps a task still within its cap", async () => {
-    const freshSec = Math.floor((Date.now() - 60_000) / 1000);
-    const { mgr, execScripts } = makeManager(() => `task-new\t9200\t${freshSec}\t${b64("npm run dev")}`);
+  it("keeps a group still within its cap", async () => {
+    const { mgr, execScripts } = makeManager(() => psRow(9200, 60, "npm run dev"));
 
     const survivors = await mgr.reconcileBackgroundTasks("ws1");
-    expect(survivors.map((t) => t.taskId)).toEqual(["task-new"]);
+    expect(survivors.map((t) => t.pgids)).toEqual([[9200]]);
     expect(execScripts.some((s) => s.includes("kill -KILL"))).toBe(false);
   });
 
-  it("prunes a task that is no longer in the live scan", async () => {
-    const nowSec = Math.floor(Date.now() / 1000);
-    let scan = `task-a\t101\t${nowSec}\t${b64("a")}\ntask-b\t102\t${nowSec}\t${b64("b")}`;
+  it("prunes a group that is no longer in the live scan", async () => {
+    let scan = `${psRow(101, 60, "a")}\n${psRow(102, 30, "b")}`;
     const { mgr } = makeManager(() => scan);
 
     expect(await mgr.reconcileBackgroundTasks("ws1")).toHaveLength(2);
-    scan = `task-a\t101\t${nowSec}\t${b64("a")}`; // task-b exited
+    scan = psRow(101, 120, "a"); // 102 exited
     const survivors = await mgr.reconcileBackgroundTasks("ws1");
-    expect(survivors.map((t) => t.taskId)).toEqual(["task-a"]);
+    expect(survivors.map((t) => t.pgids)).toEqual([[101]]);
   });
 });

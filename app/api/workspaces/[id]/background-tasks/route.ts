@@ -12,7 +12,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (ws instanceof NextResponse) return ws;
 
   const tasks = (await getContainers().listBackgroundLive(id)).map((t) => ({
-    taskId: t.taskId,
+    pgids: t.pgids,
     command: t.command,
     startedAt: t.startedAt,
   }));

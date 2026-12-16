@@ -41,8 +41,6 @@ function fakeContainerManager(execCalls: string[][]): IContainerManager {
       write: () => {},
       close: () => {},
     }),
-    startBackground: async () => ({ taskId: "fake-task", logFile: "/tmp/paodo-tasks/fake-task.output" }),
-    stopBackground: async () => false,
     listBackground: () => [],
     listBackgroundLive: async () => [],
     reconcileBackgroundTasks: async () => [],

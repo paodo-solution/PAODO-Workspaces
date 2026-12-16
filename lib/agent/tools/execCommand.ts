@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createLogger } from "../../infra/logger";
 import { checkFreeSpace, RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
-import type { StreamingExecFn, BackgroundExecFn, ExecConfig, OutputSinkFn } from "../interfaces";
+import type { StreamingExecFn, ExecConfig, OutputSinkFn } from "../interfaces";
 import { ExecOutput } from "./execOutput";
 import { egressBlockMessage, type EgressPolicy } from "./egressBlock";
 
@@ -21,7 +21,6 @@ const schema = z.object({
       "A 5-10 word title of what the command does, in the user's language. " +
         "The user sees it instead of the command, so don't restate the command.",
     ),
-  run_in_background: z.boolean().optional().describe("Run detached; returns its log file and pgid at once."),
 });
 
 // The egress note reads only stderr's last lines, where a failed command reports why it stopped,
@@ -52,7 +51,7 @@ function diagnoseStderr(stderr: string): string {
 
 export class ExecCommandTool extends StructuredTool<typeof schema> {
   name = "execute_command";
-  description = `Run a bash command in /workspace as \`dev\`. Returns stdout, stderr and the exit code. A command that stays silent or runs too long is killed: run servers and long jobs with run_in_background.`;
+  description = `Run a bash command in /workspace as \`dev\`. Returns stdout, stderr and the exit code. A command that stays silent or runs too long is killed: detach servers and long jobs, e.g. \`nohup <cmd> > <log> 2>&1 &\`.`;
   schema = schema;
   // Runner skips the WS tool_result_log broadcast for this tool — output already streams live.
   readonly suppressResultNotify = true;
@@ -61,7 +60,6 @@ export class ExecCommandTool extends StructuredTool<typeof schema> {
 
   constructor(
     private readonly streamExec: StreamingExecFn,
-    private readonly backgroundExec: BackgroundExecFn,
     private readonly broadcast: (msg: string) => void,
     private readonly execConfig: ExecConfig,
     private readonly workspaceDir: string,
@@ -73,7 +71,7 @@ export class ExecCommandTool extends StructuredTool<typeof schema> {
   }
 
   protected async _call(
-    { command, run_in_background }: z.infer<typeof schema>,
+    { command }: z.infer<typeof schema>,
     _runManager?: unknown,
     config?: RunnableConfig,
   ): Promise<string> {
@@ -87,24 +85,6 @@ export class ExecCommandTool extends StructuredTool<typeof schema> {
       return "Error: workspace is out of free disk space. Free up space (e.g. delete unneeded files) before running more commands.";
     }
 
-    // Detached and fire-and-forget: the timeout and silence kills below must never reach a dev server.
-    if (run_in_background) {
-      try {
-        const { taskId, logFile, pgid } = await this.backgroundExec(command);
-        this.broadcast(
-          JSON.stringify({ type: "stdout", data: `\n[background] started task ${taskId} → ${logFile}\n` }),
-        );
-        // Without a pgid there is no stop hint: the agent finds the process with ps, like any other.
-        const stop = pgid !== undefined ? ` Stop it with: kill -- -${pgid}` : "";
-        return (
-          `Command running in background with task ID: ${taskId}\n` +
-          `Output is being written to: ${logFile}\n` +
-          `Read it with: tail -n 200 ${logFile}.${stop}`
-        );
-      } catch (err) {
-        return `Error: failed to start background command\n${String(err)}`;
-      }
-    }
     // The user's escape and the timeout/silence guards share one AbortController, which makes streamExec
     // kill the in-container process group.
     const userSignal = config?.signal;

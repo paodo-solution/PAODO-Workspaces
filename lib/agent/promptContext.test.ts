@@ -143,16 +143,14 @@ describe("buildWorkspacePromptInputs", () => {
   it("gives the agent only the count of background processes, the one the app's badge shows", () => {
     expect(buildWorkspacePromptInputs("ws1", dir).backgroundTasksInfo).toBeUndefined();
 
-    listBackground.mockReturnValueOnce([
-      { taskId: "t1", pgid: 77, logFile: "/tmp/paodo-tasks/t1.output", command: "npm run dev", startedAt: 0 },
-    ]);
+    listBackground.mockReturnValueOnce([{ pgids: [77], command: "npm run dev", startedAt: 0 }]);
     expect(buildWorkspacePromptInputs("ws1", dir).backgroundTasksInfo).toBe(
       "1 background process is running in this workspace.",
     );
 
     listBackground.mockReturnValueOnce([
-      { taskId: "t1", pgid: 77, command: "npm run dev", startedAt: 0 },
-      { taskId: "pg-90", pgid: 90, command: "python3 -m http.server 8765", startedAt: 0 },
+      { pgids: [77], command: "npm run dev", startedAt: 0 },
+      { pgids: [90], command: "python3 -m http.server 8765", startedAt: 0 },
     ]);
     const { backgroundTasksInfo } = buildWorkspacePromptInputs("ws1", dir);
     expect(backgroundTasksInfo).toBe("2 background processes are running in this workspace.");

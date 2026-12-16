@@ -25,11 +25,10 @@ import { broadcastToWorkspace } from "../infra/realtime/wsHub";
 import type {
   IContainerManager,
   IContainerExec,
-  IBackgroundTasks,
   IAgentWorkspaceVersioning,
   IWorkspaceLookup,
 } from "../infra/interfaces";
-import type { AgentConfig, PrivilegedRunner, StreamingExecFn, BackgroundExecFn } from "./interfaces";
+import type { AgentConfig, PrivilegedRunner, StreamingExecFn } from "./interfaces";
 
 function makeContainerRunner(workspaceId: string, workspaceDir: string, containers: IContainerExec): PrivilegedRunner {
   return {
@@ -40,14 +39,6 @@ function makeContainerRunner(workspaceId: string, workspaceDir: string, containe
 
 function makeStreamingExecFn(workspaceId: string, workspaceDir: string, containers: IContainerExec): StreamingExecFn {
   return (cmd, opts) => containers.execStreaming(workspaceId, workspaceDir, cmd, opts);
-}
-
-function makeBackgroundExecFn(
-  workspaceId: string,
-  workspaceDir: string,
-  containers: IBackgroundTasks,
-): BackgroundExecFn {
-  return (command) => containers.startBackground(workspaceId, workspaceDir, command);
 }
 
 // Resolves the LLM config for a run from the workspace's stored selection, falling back to the first
@@ -102,14 +93,13 @@ export function buildTools(
   });
   const runner = makeContainerRunner(workspaceId, workspaceDir, containers);
   const streamExec = makeStreamingExecFn(workspaceId, workspaceDir, containers);
-  const backgroundExec = makeBackgroundExecFn(workspaceId, workspaceDir, containers);
   const broadcast = (msg: string) => broadcastToWorkspace(workspaceId, msg);
   const openOutputSink = (runId: string) => containers.openOutputSink(workspaceId, runId);
   const egressPolicy = () => store.getWorkspace(workspaceId);
 
   const tools = [
     // The one general tool: reading, writing, editing, searching, fetching and stopping tasks all go through it.
-    new ExecCommandTool(streamExec, backgroundExec, broadcast, config, workspaceDir, openOutputSink, egressPolicy),
+    new ExecCommandTool(streamExec, broadcast, config, workspaceDir, openOutputSink, egressPolicy),
     // apt_install needs a route out. Dropped from the bound list rather than left to error, so the
     // model cannot even attempt it when the workspace has no network.
     ...(config.internetAccess
