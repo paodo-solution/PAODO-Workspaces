@@ -183,7 +183,7 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
                         className="w-full text-left px-2 py-1.5 rounded transition-colors hover:bg-bg-deep flex items-center gap-2"
                       >
                         <StatusDot status={tc.status} />
-                        <span className="flex flex-col min-w-0 flex-1">
+                        <span className="flex flex-col min-w-0 flex-1" title={tc.tooltip}>
                           <span className="text-xs font-mono text-primary">{tc.label}</span>
                           {tc.summary && <span className="text-2xs text-text-3 font-mono truncate">{tc.summary}</span>}
                         </span>
@@ -398,7 +398,7 @@ export default function DashboardPage() {
                     onClick={() => setOpenSession(s)}
                     className={`border-b border-border cursor-pointer transition-colors hover:bg-bg-deep ${openSession?.sessionId === s.sessionId ? "bg-bg-tint" : ""}`}
                   >
-                    {/* Links like call_agent's without opening the drawer; a deleted conversation stays unlinked. */}
+                    {/* Links like external_agent's without opening the drawer; a deleted conversation stays unlinked. */}
                     <td className="px-6 py-2.5 font-mono">
                       {!s.conversationId ? (
                         <span className="text-text-3" title="No conversation (external agent run)">
