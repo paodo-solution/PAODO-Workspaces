@@ -223,6 +223,15 @@ describe("applyDiscreteEvent", () => {
     ]);
   });
 
+  // A failed call ends on a cross, not a check mark.
+  it("tool_result marks the bubble failed when the server flags the result", () => {
+    const start = state([{ role: "tool_start", toolName: "execute_command", toolDone: false }]);
+    const event: ChatEvent = { type: "tool_result", name: "execute_command", result: "Error: x", failed: true };
+    expect(applyDiscreteEvent(start, event).messages).toEqual([
+      { role: "tool_start", toolName: "execute_command", toolDone: true, toolFailed: true },
+    ]);
+  });
+
   // call_agent carries a deep-link (callee workspace + conversation) instead of an inline result;
   // other tools just mark done.
   it("tool_result attaches the callee session link only for call_agent", () => {

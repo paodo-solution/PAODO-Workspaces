@@ -115,13 +115,24 @@ const linkFields = (link: ExternalAgentMeta) => ({
   calleeConversationId: link.conversationId,
 });
 
-// Flips the tool bubble this result belongs to to done, attaching the callee session link
-// if one was provided (an agent call only).
-function markToolDone(messages: Message[], name: string, id?: string, link?: ExternalAgentMeta): Message[] {
+// Flips the tool bubble this result belongs to to done, failed if its result was an error, attaching the
+// callee session link if one was provided (an agent call only).
+function markToolDone(
+  messages: Message[],
+  name: string,
+  id?: string,
+  link?: ExternalAgentMeta,
+  failed?: boolean,
+): Message[] {
   const idx = findOpenToolIdx(messages, name, id);
   if (idx === -1) return messages;
   const next = [...messages];
-  next[idx] = { ...next[idx], toolDone: true, ...(link ? linkFields(link) : {}) };
+  next[idx] = {
+    ...next[idx],
+    toolDone: true,
+    ...(failed ? { toolFailed: true } : {}),
+    ...(link ? linkFields(link) : {}),
+  };
   return next;
 }
 
@@ -175,6 +186,7 @@ export function applyDiscreteEvent(state: TranscriptState, event: ChatEvent, tur
           event.name,
           event.id,
           CALLEE_LINK_TOOLS.has(event.name) ? event.meta : undefined,
+          event.failed,
         ),
       };
     case "turn_usage":
