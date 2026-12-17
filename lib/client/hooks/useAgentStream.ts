@@ -210,6 +210,9 @@ export function useAgentStream(workspaceId: string, conversationId: string | nul
 
         for await (const event of parseSseStream<ChatEvent>(res.body)) {
           if (event.type === "token") {
+            // Reasoning still buffered must land before the text bubble opens: flushed later, it would open a second
+            // reasoning block below the text, and the text after it a second bubble.
+            flushReasoning();
             assistantContent += event.content;
             setPaced(null);
             pendingTokenRef.current = assistantContent;

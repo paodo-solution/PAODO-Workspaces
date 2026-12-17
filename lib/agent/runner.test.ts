@@ -445,6 +445,9 @@ describe("runAgent — history stays consistent across aborts", () => {
     expect(events.filter((event) => event.type === "reasoning").map((event) => event.content)).toEqual([
       "I should list the files.",
     ]);
+    // The chunk carries both, and the chat would open a second bubble if the text came first.
+    const streamed = events.filter((event) => event.type === "reasoning" || event.type === "token");
+    expect(streamed.map((event) => event.type)).toEqual(["reasoning", "token", "token"]);
   });
 });
 
