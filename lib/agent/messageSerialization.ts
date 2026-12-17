@@ -12,6 +12,7 @@ import type { Message } from "@/lib/transcript/message";
 import { CALLEE_LINK_TOOLS, describeToolCall, type DriveNamer } from "@/lib/transcript/toolDisplay";
 import { contentToText } from "@/lib/transcript/content";
 import { storedReasoning } from "./reasoningReplay";
+import { classifyToolStatus } from "./toolUtils";
 
 function isSystem(m: BaseMessage): boolean {
   return m._getType() === "system";
@@ -136,6 +137,9 @@ export function messagesToTranscript(
               ...(typeof kw.calleeWorkspaceName === "string" ? { calleeWorkspaceName: kw.calleeWorkspaceName } : {}),
             };
           }
+        }
+        if (idx !== undefined && classifyToolStatus(contentToText(tm.content)) === "error") {
+          out[idx] = { ...out[idx], toolFailed: true };
         }
         if (idx !== undefined && options.toolDetail) out[idx] = { ...out[idx], toolOutput: contentToText(tm.content) };
         break;

@@ -128,6 +128,12 @@ describe("describeToolCall summary", () => {
 
   // An unmapped tool, or a mapped one whose argument is absent, contributes no summary line rather
   // than rendering "undefined" into a chat bubble.
+  // A model can leak its own call syntax into the name field ("invoke name="); the row says so instead.
+  it("labels a name no provider allows as an invalid tool call", () => {
+    expect(describeToolCall("invoke name=", { action: "list" })).toEqual({ label: "Invalid tool call", summary: "" });
+    expect(describeToolCall("some_new-tool").label).toBe("some new-tool");
+  });
+
   it("returns an empty summary for unknown tools and missing arguments", () => {
     expect(summary("some_new_tool", { anything: 1 })).toBe("");
     expect(summary("file_read", {})).toBe("");

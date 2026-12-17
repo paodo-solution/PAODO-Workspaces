@@ -87,6 +87,20 @@ describe("messagesToTranscript", () => {
     expect(plain.toolOutput).toBeUndefined();
   });
 
+  // A reopened conversation marks a failed call as the live stream did.
+  it("marks a stored call failed when its result is an error", () => {
+    const messages = [
+      new HumanMessage("list agents"),
+      new AIMessage({ content: "", tool_calls: [{ id: "t1", name: "invoke name=", args: { action: "list" } }] }),
+      new ToolMessage({ tool_call_id: "t1", content: 'Error: unknown tool "invoke name="' }),
+      new AIMessage({ content: "", tool_calls: [{ id: "t2", name: "external_agent", args: { action: "list" } }] }),
+      new ToolMessage({ tool_call_id: "t2", content: "Connected agents: none" }),
+    ];
+    const [, bad, good] = messagesToTranscript(messages);
+    expect(bad).toMatchObject({ toolLabel: "Invalid tool call", toolDone: true, toolFailed: true });
+    expect(good.toolFailed).toBeUndefined();
+  });
+
   // A reopened conversation labels a drive call by its mode and names the drive, as the live stream did.
   it("labels a stored drive_terminal call from its arguments", () => {
     const args = { drive_name: "a808ecd5", command: "cp -r reports /workspace/reports", mode: "pull" };

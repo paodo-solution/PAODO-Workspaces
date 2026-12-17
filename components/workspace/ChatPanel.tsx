@@ -107,9 +107,9 @@ const MessageRow = memo(function MessageRow({ m, live }: { m: Message; live: boo
   if (m.role === "tool_start") {
     return (
       <div className="flex flex-col gap-1.5 mb-1.5">
-        {/* A finished call stays as legible as a running one: only the ✓ in place of the spinner tells them apart. */}
+        {/* A finished call stays as legible as a running one: only the ✓ or ✗ in place of the spinner tells them apart. */}
         <div className={`${STEP_ROW} text-primary-2`}>
-          <StepIcon>{m.toolDone ? "✓" : <Spinner />}</StepIcon>
+          <StepIcon>{!m.toolDone ? <Spinner /> : m.toolFailed ? <span className="text-danger">✗</span> : "✓"}</StepIcon>
           {/* The tooltip covers the label too, since a call such as compact_context has one but no summary. */}
           <span className="min-w-0 [overflow-wrap:anywhere]" title={m.toolTooltip}>
             <b>{m.toolLabel ?? m.toolName}</b>

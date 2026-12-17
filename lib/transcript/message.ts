@@ -13,6 +13,8 @@ export interface Message {
   toolSummary?: string;
   toolTooltip?: string;
   toolDone?: boolean;
+  /** Set when the call's result is an error, by the same rule the usage dashboard applies. */
+  toolFailed?: boolean;
   // A call's full arguments and output, only when asked for (`toolDetail`): the web chat shows neither.
   toolInput?: Record<string, unknown>;
   toolOutput?: string;

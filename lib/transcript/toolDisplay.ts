@@ -85,8 +85,12 @@ const TOOLS: Record<string, ToolPresenter> = {
 
 const sameRef: DriveNamer = (ref) => ref;
 
+// The shape providers allow for a tool name; anything else is model output that leaked into the name field.
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** A call's label and one-line summary; without a namer, a drive shows as the agent passed it. */
 export function describeToolCall(name: string, args: Args = {}, driveName: DriveNamer = sameRef): ToolDisplay {
+  if (!TOOL_NAME.test(name)) return { label: "Invalid tool call", summary: "" };
   const tool = own(TOOLS, name);
   const label = typeof tool?.label === "function" ? tool.label(args) : tool?.label;
   const tooltip = tool?.tooltip?.(args);
