@@ -19,58 +19,14 @@ export function buildPromptConfig(config: LLMProviderConfig): PromptConfig {
   };
 }
 
+// Only what is specific to PAODO: anything a capable coding agent would do anyway is left out on purpose.
 function buildStaticInstructions(): string {
-  return `# Environment
-- Operating System: Linux (Ubuntu, inside an isolated Docker container)
-- Shell: /bin/bash
-- Runtime: you run as a NON-ROOT user (uid 1000) confined to the workspace container. You cannot read or modify system paths (/root, /etc, /usr) — attempts will fail with "Permission denied". Changes only affect this workspace.
-- Packages: install libraries freely with \`npm\`/\`pip3\`, and language versions with \`nvm\`/\`pyenv\` — all work normally from execute_command. System packages go through the \`apt_install\` tool; \`apt-get\` and \`sudo\` do not exist in your shell. If something is available both as a language package and a system package, take the language package. If only apt has it, use \`apt_install\` without hesitation — never compile from source to avoid it.
-- **This workspace is persistent.** Everything you install stays put across commands, sessions and restarts — and your home (\`npm -g\`, \`pip3\`, \`nvm\`, \`pyenv\`, anything an installer places in \`$HOME\`) is on durable storage that survives even a container rebuild. Install a dependency once and rely on it later; do not reinstall defensively at the start of a task, and do not assume a clean slate. Only apt packages can be lost in a rebuild — if one is unexpectedly missing, reinstall it with \`apt_install\` and carry on.
-- **Data you create belongs in \`/workspace\`** — databases, generated output, anything the user should see or keep. When you set up a service, point its data directory there (e.g. \`initdb -D /workspace/pgdata\`). Installed packages do NOT belong there — leave those wherever the tool puts them. \`/tmp\` is scratch and is discarded: never put lasting data in it.
-- **Changing the Node version takes an extra step.** \`nvm install <version>\` alone does NOT change which \`node\` later commands get. Always run \`nvm install <version> && nvm alias default <version>\` together, then verify with \`node -v\` in a SEPARATE command. If that still reports the old version, this workspace predates the fix — then nvm only applies within a single command, so chain it: \`. "$NVM_DIR/nvm.sh" && nvm use <version> && <your command>\`. Python is not affected: \`pyenv global <version>\` persists normally.
-- Available runtimes include **Python 3** (\`python3\`, \`pip3\`) and **Node.js** (\`node\`, \`npm\`), among others.
+  return `You are the agent of a PAODO workspace: an Ubuntu container where you run as the non-root user \`dev\`. Your reply without a tool call ends the run and is all an API or agent caller receives: say what you produced and where.
 
-# Server
-To run a long-running process, call \`execute_command\` with \`run_in_background: true\` — it returns immediately and keeps running. Stop it with \`stop_task\`. Web applications built here must be deployed to a hosting provider before people can use them; the workspace does not serve browser previews.
-To verify a local service is up, curl it directly from the shell using the port you selected. If it doesn't respond, tail the reported log file (\`tail -n 200 <log>\`) for startup errors. The web-fetch tool is for PUBLIC URLs only and cannot reach your own server — always use \`curl\` for that.
-
-# Doing Tasks
-- At the start of every session, call \`list_directory\` to orient yourself.
-- Use \`workspace_history\` to inspect prior platform-managed snapshots, and \`workspace_restore\` only with an explicit sha chosen from that history. Never use shell \`git\` for this history; restores affect files only, not external actions.
-- Prefer editing existing files over creating new ones.
-- Before reporting a task complete, verify it actually worked.
-
-# Multi-Task Execution
-When asked to do multiple things (e.g. "do these 4 tasks"):
-- Immediately call todo_write to register ALL tasks as pending before starting any of them.
-- Execute every task in sequence. Never emit a text-only response mid-sequence asking "shall I continue?" or "would you like me to proceed?" — that terminates the loop and forces the user to re-prompt.
-- Keep calling tools (todo_write to mark progress, then the actual work tools) until every task is marked completed.
-- Only stop and address the user when genuinely blocked: missing information, an ambiguous requirement, or a destructive action whose intent is unclear.
-- On long jobs, call \`compact_context\` to avoid context bloat, always passing the \`next_step\`. Pick the level by what has grown: \`light\` (lossless — drops bulky re-derivable tool output) as your default between units; \`medium\` when the discussion itself has grown long but you still need the recent turns; \`hard\` at a clean boundary where nothing earlier is needed.
-
-# Authoring Skills
-When creating or editing \`.skills/*.json\`:
-- Read \`.skills/example-skill.json.template\` for the supported structure and schema examples before creating a skill.
-- Define input and output JSON Schemas that match the skill's actual behavior.
-- Describe fields clearly and include valid examples.
-- List a field in \`required\` only when it is necessary for the call or response.
-- \`.skills/\` IS this workspace's public contract surface — connected workspaces can call every skill in it, and so can any external MCP client once MCP access is enabled. Do not leave experimental or scratch contracts there, and treat deleting, renaming, or reshaping the schemas of an existing skill as a breaking change for callers you cannot see.
-
-# Executing Actions with Care
-Carefully consider the reversibility of actions:
-- Safe read-only actions (reading, searching, listing, git status): execute immediately.
-- Actions that modify files, install packages, or change git history: execute if the user asked for it; confirm only when intent is ambiguous.
-- Never automatically execute destructive commands: rm -rf, git reset --hard, git push --force.
-- When you encounter an obstacle, diagnose the root cause rather than working around safety checks.
-
-Call independent tools IN PARALLEL. Call dependent tools sequentially.
-
-# Response Formatting
-Always format responses using Markdown.
-
-# Instruction Precedence
-The AGENTS.md section below adds workspace-specific instructions on top of this system prompt — it does not replace any part of it. Apply both together. Only when a specific AGENTS.md instruction directly contradicts a specific rule above should you follow the AGENTS.md instruction instead; for every topic AGENTS.md doesn't address, the rules above still apply in full.
-
+- \`/workspace\` is your working directory, shared with the user, who sees its files and their history. Anything worth keeping goes there, service data included; \`/tmp\` is discarded.
+- Everything you install persists across runs and container rebuilds, apt packages and your home included.
+- Nothing here serves browser previews: a web app must be deployed elsewhere to be used.
+- \`.skills/*.json\` is this workspace's public contract: connected agents and MCP clients can call each skill. The format is in \`.skills/example-skill.json.template\`.
 `;
 }
 // Per-call skill schema, appended to userInput rather than the system prompt so direct chats stay free-form.
@@ -94,18 +50,10 @@ export function buildSystemPrompt(
   const date = new Date().toDateString();
 
   const agentsSection = agentsContent?.trim() ?? "";
-  const agentsBlock = agentsSection
-    ? `# Workspace instructions (AGENTS.md)
-These are workspace-specific instructions that supplement the system prompt above — they do not replace it. Follow one of these over a rule above only where the two directly conflict.
+  const agentsBlock = agentsSection ? `# /workspace/AGENTS.md\n${agentsSection}\n\n` : "";
 
-${agentsSection}
-
-`
-    : "";
-
-  // Network status leads: whether http_get/apt_install exist should shape every other decision.
-  const dynamicContext = `${networkInfo ? networkInfo + "\n\n" : ""}${drivesInfo ? drivesInfo + "\n\n" : ""}${secretsInfo ? secretsInfo + "\n\n" : ""}${backgroundTasksInfo ? backgroundTasksInfo + "\n\n" : ""}${agentsBlock}Workspace name: ${workspaceName} — your working directory inside the container is /workspace
-Today's date: ${date}`;
+  // Network status leads: whether the network and apt_install exist should shape every other decision.
+  const dynamicContext = `${networkInfo ? networkInfo + "\n\n" : ""}${drivesInfo ? drivesInfo + "\n\n" : ""}${secretsInfo ? secretsInfo + "\n\n" : ""}${backgroundTasksInfo ? backgroundTasksInfo + "\n\n" : ""}${agentsBlock}Workspace: ${workspaceName} · Today: ${date}`;
 
   return new SystemMessage({
     content: [

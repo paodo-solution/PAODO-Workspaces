@@ -2,16 +2,16 @@
 // this module owns invocation, result classification, truncation, and live call-agent link delivery.
 import type { Logger } from "pino";
 import type { ToolStatus } from "@/lib/usage/types";
-import type { CallAgentMeta } from "./tools/agentCall";
+import type { ExternalAgentMeta } from "./tools/externalAgent";
 import { classifyToolStatus } from "./toolUtils";
 import type { ResolvedToolCall } from "./modelTurn";
 import { infrastructureFailureFromToolResult } from "../infra/docker/infrastructureFailure";
 
 type AgentCallWithMeta = (
   args: Record<string, unknown>,
-  onLink?: (meta: CallAgentMeta) => void,
+  onLink?: (meta: ExternalAgentMeta) => void,
   callerSignal?: AbortSignal,
-) => Promise<{ result: string; meta?: CallAgentMeta }>;
+) => Promise<{ result: string; meta?: ExternalAgentMeta }>;
 
 export type RunnerTool = {
   name: string;
@@ -24,12 +24,12 @@ export type RunnerTool = {
 export type SettledToolCall = {
   tc: ResolvedToolCall;
   resultStr: string;
-  meta?: CallAgentMeta;
+  meta?: ExternalAgentMeta;
   status: ToolStatus;
   terminalFailure?: { code: "INFRASTRUCTURE_UNAVAILABLE"; message: string };
 };
 
-export type QueuedToolLink = { name: string; id?: string; meta: CallAgentMeta };
+export type QueuedToolLink = { name: string; id?: string; meta: ExternalAgentMeta };
 
 const MAX_RESULT_CHARS = 50_000;
 
@@ -80,7 +80,7 @@ export function dispatchTools(
       const tool = tools[tc.name];
       const startedAt = Date.now();
       let resultStr: string;
-      let meta: CallAgentMeta | undefined;
+      let meta: ExternalAgentMeta | undefined;
       let invocationThrew = false;
       if (tool?.callWithMeta) {
         const result = await tool

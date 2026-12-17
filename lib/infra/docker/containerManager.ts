@@ -146,7 +146,7 @@ export class ContainerManager implements IContainerManager {
     this.proxy = new ProxyNetworkManager(docker);
   }
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  // Runs driving each workspace; > 0 means never idle. A counter (not a flag) so nested call_agent
+  // Runs driving each workspace; > 0 means never idle. A counter (not a flag) so nested external_agent
   // and concurrent runs nest cleanly — suppressed on run start, re-armed on run end.
   private activeRuns = new Map<string, number>();
   // Serializes run/start/stop per workspace. Concurrent ensure() calls share one promise; an in-flight
@@ -250,7 +250,7 @@ export class ContainerManager implements IContainerManager {
       () => {
         if (hasTasks) void this.scheduleReaper(workspaceId, true);
         else {
-          void this.stop(workspaceId, "no live tasks — idle").catch((err) => {
+          void this.stopIfStillIdle(workspaceId).catch((err) => {
             log.warn({ err, workspaceId }, "idle container stop failed");
           });
         }
@@ -262,6 +262,16 @@ export class ContainerManager implements IContainerManager {
     const prev = this.idleTimers.get(workspaceId);
     if (prev) clearTimeout(prev);
     this.idleTimers.set(workspaceId, t);
+  }
+
+  // The idle window ran out. Stop only if a fresh scan still finds nothing: a process the agent detached may
+  // have become adoptable since the window was armed, and the container never kills what the app would show.
+  private async stopIfStillIdle(workspaceId: string): Promise<void> {
+    if ((this.activeRuns.get(workspaceId) ?? 0) > 0) return;
+    const live = await this.background.reconcile(workspaceId);
+    if ((this.activeRuns.get(workspaceId) ?? 0) > 0) return;
+    if (live.length) return this.scheduleReaper(workspaceId, false);
+    await this.stop(workspaceId, "no live tasks — idle");
   }
 
   // Env for a single command, recomputed per exec so a secret change reaches the very next command.
@@ -481,8 +491,7 @@ export class ContainerManager implements IContainerManager {
       // An existing container is ALWAYS reused as-is — drift from the image is intended, not stale.
       // Its state is recoverable anyway: /home/dev is durable, and apt packages replay from the recipe.
       if (status === "running") {
-        // An app restart wiped the in-memory task map: rebuild it from pidfiles so a surviving
-        // background process stays visible and stoppable.
+        // An app restart wiped the in-memory list: rescan so a surviving background process stays visible.
         stage = "rehydrate_background_tasks";
         await this.background.rehydrate(workspaceId);
         stage = "reconcile_network";
@@ -914,35 +923,22 @@ export class ContainerManager implements IContainerManager {
     };
   }
 
-  // Detached, long-lived background processes (dev servers etc.) — delegated to BackgroundTaskManager.
-  // ensure() runs first so the container is up before the collaborator issues its in-container launch.
-  async startBackground(
-    workspaceId: string,
-    workspaceDir: string,
-    command: string,
-  ): Promise<{ taskId: string; logFile: string }> {
-    await this.ensure(workspaceId, workspaceDir);
-    // A task keeps the env it started with; that can't outlive a revoked secret, because the token is
-    // inert once the proxy drops its rule.
-    return this.background.start(workspaceId, command, this.execEnv(workspaceId));
-  }
-
-  async stopBackground(workspaceId: string, taskId: string): Promise<boolean> {
-    return this.background.stop(workspaceId, taskId);
-  }
-
+  // Processes the agent detached (dev servers etc.), read from `ps` by BackgroundTaskManager.
   listBackground(workspaceId: string): BackgroundTask[] {
     return this.background.list(workspaceId);
   }
 
-  // Safe read for the UI: rescan pidfiles and prune exited tasks (so a self-exited one clears
-  // promptly), without the reaper's cap-kill — a GET driven by this stays side-effect-free.
+  // For the UI: the list as the last scan left it (after each agent command, each run, each reaper poll).
+  async listBackgroundKnown(workspaceId: string): Promise<BackgroundTask[]> {
+    return this.background.known(workspaceId);
+  }
+
+  // Rescans without the reaper's cap-kill; the agent's exec tool calls it after each command.
   async listBackgroundLive(workspaceId: string): Promise<BackgroundTask[]> {
     return this.background.listLive(workspaceId);
   }
 
-  // Authoritative liveness pass: rebuild the map from pidfiles (surfacing tasks from any session),
-  // prune exited ones, kill any past its cap; returns the survivors.
+  // Authoritative liveness pass: rescans and kills any group past its cap; returns the survivors.
   async reconcileBackgroundTasks(workspaceId: string): Promise<BackgroundTask[]> {
     return this.background.reconcile(workspaceId);
   }
@@ -988,7 +984,7 @@ export class ContainerManager implements IContainerManager {
   }
 
   // Re-arm the idle reaper for every running container after a restart (in-memory timers are lost).
-  // scheduleReaper's reconcile recovers each task's cap from its .started file and reaps as needed.
+  // scheduleReaper's reconcile rescans with `ps`, whose elapsed times keep each process's 24 h cap counting.
   async resumeIdleReapers(): Promise<void> {
     const r = await this.docker.cmd("ps", "--filter", `name=^${CONTAINER_PREFIX}`, "--format", "{{.Names}}");
     if (r.code !== 0) {

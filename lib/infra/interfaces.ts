@@ -159,21 +159,15 @@ export interface IContainerExec {
   openOutputSink(workspaceId: string, runId: string): OutputSink;
 }
 
-/** Detached, long-lived background processes (dev servers etc.) tracked across turns. */
+/** Process groups the agent left running detached (dev servers etc.), read from `ps`. */
 export interface IBackgroundTasks {
-  /** Launch a command detached from the exec kill path (dev servers etc.); returns its taskId + log path. */
-  startBackground(
-    workspaceId: string,
-    workspaceDir: string,
-    command: string,
-  ): Promise<{ taskId: string; logFile: string }>;
-  /** Kill a tracked background process by taskId; false if none tracked for the workspace. */
-  stopBackground(workspaceId: string, taskId: string): Promise<boolean>;
-  /** Running background tasks for a workspace (for context surfacing / management across turns). */
+  /** The last scan's groups, for the agent's context. */
   listBackground(workspaceId: string): BackgroundTask[];
-  /** Safe read for UI: rescan pidfiles, prune exited, return survivors (no kill — the reaper owns the cap). */
+  /** For the UI: the last scan's groups, scanning once after an app restart. */
+  listBackgroundKnown(workspaceId: string): Promise<BackgroundTask[]>;
+  /** Rescan and return what runs (no kill — the reaper owns the cap). */
   listBackgroundLive(workspaceId: string): Promise<BackgroundTask[]>;
-  /** Authoritative liveness pass: rebuild from pidfiles, prune exited, kill over-cap; returns survivors. */
+  /** Authoritative liveness pass: rescan and kill over-cap; returns survivors. */
   reconcileBackgroundTasks(workspaceId: string): Promise<BackgroundTask[]>;
 }
 

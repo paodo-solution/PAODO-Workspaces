@@ -19,8 +19,8 @@ describe("describeToolCall label", () => {
     expect(label("drive_terminal", { mode: "explore" })).toBe("Running on drive");
     expect(label("drive_terminal", {})).toBe("Running on drive");
     expect(label("drive_terminal")).toBe("Running on drive");
-    expect(label("drive_terminal", { mode: "pull" })).toBe("Copying from drive");
-    expect(label("drive_terminal", { mode: "push" })).toBe("Copying to drive");
+    expect(label("drive_terminal", { mode: "pull" })).toBe("Pull from drive");
+    expect(label("drive_terminal", { mode: "push" })).toBe("Push to drive");
   });
 
   // Tool names and modes are written by the model, so an inherited key must not stand in for a label.
@@ -38,12 +38,67 @@ describe("describeToolCall summary", () => {
     expect(summary("http_get", { url: "https://example.com" })).toBe("https://example.com");
   });
 
+  // The model's title stands in for the command, which stays reachable on hover.
+  it("shows execute_command's description, with the command as its tooltip", () => {
+    expect(describeToolCall("execute_command", { command: "ls -la", description: "List the files" })).toEqual({
+      label: "Running command",
+      summary: "List the files",
+      tooltip: "ls -la",
+    });
+  });
+
+  it("falls back to the command, with no tooltip, for a call without a description", () => {
+    expect(describeToolCall("execute_command", { command: "ls -la", description: "  " })).toEqual({
+      label: "Running command",
+      summary: "ls -la",
+    });
+  });
+
   // list_directory with no dir_path means the workspace root, which reads better as "." than "".
   it("falls back to '.' for a rootless list_directory", () => {
     expect(summary("list_directory", {})).toBe(".");
     expect(summary("list_directory", { dir_path: "lib" })).toBe("lib");
   });
 
+  it("labels external_agent by its action and renders a call as its target and skill", () => {
+    expect(label("external_agent", { action: "list" })).toBe("Listing agents");
+    expect(summary("external_agent", { action: "list" })).toBe("");
+    expect(label("external_agent", { action: "call" })).toBe("Calling agent");
+    expect(summary("external_agent", { action: "call", workspace: "sales", skill: "summarize" })).toBe(
+      "→ sales · summarize",
+    );
+  });
+
+  it("renders workspace_history as display or restore, with the short snapshot and the path", () => {
+    expect(describeToolCall("workspace_history", {})).toEqual({ label: "workspace_history - display", summary: "" });
+    expect(summary("workspace_history", { sha: "a1b2c3d4e5f6", path: "src/app.ts", offset: 40 })).toBe(
+      "a1b2c3d · src/app.ts",
+    );
+    expect(label("workspace_history", { sha: "a1b2c3d4e5f6", restore: true })).toBe("workspace_history - restore");
+    expect(summary("workspace_history", { sha: "a1b2c3d4e5f6", restore: true })).toBe("a1b2c3d");
+    // Only a real true restores, so a model's "false" string must not read as a restore.
+    expect(label("workspace_history", { sha: "a1b2c3d", restore: "false" })).toBe("workspace_history - display");
+  });
+
+  it("renders apt_install as an install of the packages as written", () => {
+    expect(describeToolCall("apt_install", { packages: ["ffmpeg", "imagemagick=8:6.9.11"] })).toEqual({
+      label: "apt_install - install",
+      summary: "ffmpeg, imagemagick=8:6.9.11",
+    });
+    expect(summary("apt_install", { packages: "ffmpeg" })).toBe("");
+  });
+
+  // next_step can run long, so it waits on hover rather than filling the row.
+  it("renders compact_context as its level, with next_step as the tooltip", () => {
+    expect(describeToolCall("compact_context", { level: "medium", next_step: "Run the tests" })).toEqual({
+      label: "compact_context - medium",
+      summary: "",
+      tooltip: "Run the tests",
+    });
+    expect(describeToolCall("compact_context", {})).toEqual({ label: "compact_context", summary: "" });
+  });
+
+  // Older conversations keep their call_agent bubbles.
   it("renders call_agent as a target, with the action only when present", () => {
     expect(summary("call_agent", { workspace: "sales" })).toBe("→ sales");
     expect(summary("call_agent", { workspace: "sales", action: "summarize" })).toBe("→ sales · summarize");

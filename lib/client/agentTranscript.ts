@@ -1,8 +1,9 @@
 // Pure reducers folding ChatEvents into the chat's message list (no React, so plain node tests work);
 // useAgentStream owns state and repaints. The Message shape lives in lib/transcript/, shared with the server.
-import type { CallAgentMeta } from "@/lib/agent/tools/agentCall";
+import type { ExternalAgentMeta } from "@/lib/agent/tools/externalAgent";
 import type { ChatEvent, ChatToolStartEvent } from "@/lib/transcript/chatEvent";
 import type { Message } from "@/lib/transcript/message";
+import { CALLEE_LINK_TOOLS } from "@/lib/transcript/toolDisplay";
 
 export type { Message };
 
@@ -80,6 +81,7 @@ function appendToolStart(messages: Message[], event: ChatToolStartEvent): Messag
     ...(event.id ? { toolCallId: event.id } : {}),
     toolLabel: event.label,
     toolSummary: event.summary,
+    ...(event.tooltip ? { toolTooltip: event.tooltip } : {}),
     toolDone: false,
   };
   if (last?.role === "assistant" && !last.thinking) {
@@ -107,15 +109,15 @@ function findOpenToolIdx(messages: Message[], name: string, id?: string, unlinke
   return -1;
 }
 
-const linkFields = (link: CallAgentMeta) => ({
+const linkFields = (link: ExternalAgentMeta) => ({
   calleeWorkspaceId: link.workspaceId,
   calleeWorkspaceName: link.workspaceName,
   calleeConversationId: link.conversationId,
 });
 
 // Flips the tool bubble this result belongs to to done, attaching the callee session link
-// if one was provided (call_agent only).
-function markToolDone(messages: Message[], name: string, id?: string, link?: CallAgentMeta): Message[] {
+// if one was provided (an agent call only).
+function markToolDone(messages: Message[], name: string, id?: string, link?: ExternalAgentMeta): Message[] {
   const idx = findOpenToolIdx(messages, name, id);
   if (idx === -1) return messages;
   const next = [...messages];
@@ -123,9 +125,9 @@ function markToolDone(messages: Message[], name: string, id?: string, link?: Cal
   return next;
 }
 
-// Adds the callee session link to a still-open call_agent bubble, so "View session" works while the
+// Adds the callee session link to a still-open agent-call bubble, so "View session" works while the
 // spinner runs. No-op if already linked.
-function attachToolLink(messages: Message[], name: string, link: CallAgentMeta, id?: string): Message[] {
+function attachToolLink(messages: Message[], name: string, link: ExternalAgentMeta, id?: string): Message[] {
   const idx = findOpenToolIdx(messages, name, id, true);
   if (idx === -1 || messages[idx].calleeConversationId === link.conversationId) return messages;
   const next = [...messages];
@@ -172,7 +174,7 @@ export function applyDiscreteEvent(state: TranscriptState, event: ChatEvent, tur
           state.messages,
           event.name,
           event.id,
-          event.name === "call_agent" ? event.meta : undefined,
+          CALLEE_LINK_TOOLS.has(event.name) ? event.meta : undefined,
         ),
       };
     case "turn_usage":

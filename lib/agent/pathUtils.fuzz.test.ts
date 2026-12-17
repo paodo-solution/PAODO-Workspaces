@@ -1,9 +1,9 @@
-// Closure property over ~86k paths: normalizeRelpath/normalizeDirPath always emit a clean relative path
+// Closure property over ~86k paths: normalizeRelpath always emits a clean relative path
 // (no leading slash, no "..", idempotent) that survives STRICT, so no new file became addressable.
 
 import { describe, it, expect } from "vitest";
 import path from "path";
-import { normalizeRelpath, normalizeDirPath } from "./pathUtils";
+import { normalizeRelpath } from "./pathUtils";
 
 function strict(filePath: string): string | null {
   const n = path.posix.normalize(filePath);
@@ -43,14 +43,6 @@ describe("containment closure", () => {
     }
     // Guards the sweep itself: a guard that rejected everything would pass the loop vacuously.
     expect(emitted).toBeGreaterThan(500);
-  });
-
-  it("normalizeDirPath does the same, with the root as its one extra legal answer", () => {
-    for (const s of inputs()) {
-      const out = normalizeDirPath(s);
-      if (out === null || out === ".") continue;
-      expectContained(out, s);
-    }
   });
 
   // The one difference from the strict rule is a dropped trailing slash, which names the same entry.

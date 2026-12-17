@@ -13,27 +13,20 @@ export interface ExecResult {
   truncated?: boolean;
 }
 
-export interface ExecRunner {
-  exec(cmd: string[], opts?: { stdin?: string }): Promise<ExecResult>;
-}
-
-export interface PrivilegedRunner extends ExecRunner {
+/** apt_install's root channel; every other command goes through StreamingExecFn as `dev`. */
+export interface PrivilegedRunner {
   execAsRoot(cmd: string[]): Promise<ExecResult>;
 }
 
-// Backward-compat alias. ensureRunning removed — no tool ever calls it directly.
-export type ContainerRunner = PrivilegedRunner;
-
-// Per-chunk streaming executor for tools needing live output, kept separate from ContainerRunner.
+// Per-chunk streaming executor for tools needing live output.
 // signal aborts the in-container process group (real kill), not just the host-side exec client.
 export type StreamingExecFn = (
   cmd: string[],
   opts: { onStdout: (chunk: string) => void; onStderr: (chunk: string) => void; signal?: AbortSignal },
 ) => Promise<{ code: number | null }>;
 
-// Launches a command detached from the exec kill path (dev servers), returning a taskId + log path.
-// Separate from StreamingExecFn so the streaming/timeout machinery never touches this path.
-export type BackgroundExecFn = (command: string) => Promise<{ taskId: string; logFile: string }>;
+// Rescans what runs detached in the workspace (process trees from `ps`), refreshing the app's badge too.
+export type BackgroundScanFn = () => Promise<{ command: string; pgids: number[] }[]>;
 
 // Opens a sink for one command's over-cap output. Called lazily — only once a command has already
 // blown the inline cap, so the common case never spawns the extra process this needs.
@@ -80,8 +73,8 @@ export interface PostDispatchContext {
   log: { warn(obj: object, msg: string): void; debug(obj: object, msg: string): void };
 }
 
-// Called after every settled tool turn for any tool with a side-effect (workspace_restore's git
-// reset, compact_context's rewrite). Errors should be caught and logged inside the handler.
+// Called after every settled tool turn for any tool with a side-effect (workspace_history's restore,
+// compact_context's rewrite). Errors should be caught and logged inside the handler.
 export type PostDispatchFn = (
   args: Record<string, unknown>,
   resultStr: string,

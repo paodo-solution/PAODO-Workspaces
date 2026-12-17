@@ -97,6 +97,7 @@ export interface SessionDetailRecord {
 export interface ToolCallView extends ToolCallRecord {
   label: string;
   summary: string;
+  tooltip?: string;
 }
 
 /** What `GET /api/usage/{sessionId}` answers: the stored session, each tool call described for display. */

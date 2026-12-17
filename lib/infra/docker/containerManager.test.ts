@@ -1,154 +1,93 @@
-// startBackground runs DETACHED (own setsid, log file) out of reach of foreground kills; stopBackground
-// group-kills the recorded pgid; stop()/remove() clear per-workspace bookkeeping.
-import { describe, it, expect, beforeEach } from "vitest";
+// Background processes come from one `ps` scan: every group the agent detached is listed, the reattach path
+// rescans once after an app restart, and stop()/remove() clear the list.
+import { describe, it, expect } from "vitest";
 import { ContainerManager } from "./containerManager";
 import type { IDockerClient, DockerResult } from "./dockerClient";
 
 const OK: DockerResult = { stdout: "", stderr: "", code: 0 };
 
-// Records every exec() and answers the pidfile poll with a canned pgid; `scanOut` answers the rehydration
-// scan's `kill -0` liveness check.
-function makeDocker(opts: { pgid?: string; scanOut?: string } = {}): { docker: IDockerClient; execCalls: string[][] } {
-  const { pgid = "4242", scanOut } = opts;
+const PS = [
+  "    1     0     1  1000 Ss       600 /sbin/docker-init -- sleep infinity",
+  "    7     1     7  1000 S        600 sleep infinity",
+  " 7001     1  7001  1000 S        120 npm run dev",
+  "  175     1     8  1000 S         40 bash -c nohup python3 -m http.server 8765 > /tmp/s.log 2>&1 &",
+  "  177   175     8  1000 S         40 python3 -m http.server 8765",
+].join("\n");
+
+// Records every exec() and answers the `ps` scan with `ps()` (null makes the scan fail).
+function makeManager(ps: () => string | null = () => PS) {
   const execCalls: string[][] = [];
   const docker: IDockerClient = {
     cmd: async () => OK,
     build: async () => {},
     exec: async (_name, cmdArgs) => {
       execCalls.push(cmdArgs);
-      const script = cmdArgs.join(" ");
-      // The pidfile poll is the only exec whose stdout matters — return the session-leader pgid.
-      if (script.includes("seq 1 20")) return { stdout: pgid, stderr: "", code: 0 };
-      // The rehydration scan: return the canned "taskId\tpgid\tbase64(cmd)" lines.
-      if (script.includes("kill -0")) return { stdout: scanOut ?? "", stderr: "", code: 0 };
-      return OK;
+      if (cmdArgs[0] !== "ps") return OK;
+      const out = ps();
+      return out === null ? { stdout: "", stderr: "boom", code: 1 } : { stdout: out, stderr: "", code: 0 };
     },
   };
-  return { docker, execCalls };
-}
-
-// Encode a command the way the container's scan does, so rehydration tests decode it back.
-function b64(s: string): string {
-  return Buffer.from(s, "utf8").toString("base64");
-}
-
-// The scan emits "taskId<TAB>pgid<TAB>startedSec<TAB>base64(command)". STARTED_SEC is recent so the
-// per-task cap never trips in these rehydration tests.
-const STARTED_SEC = Math.floor(Date.now() / 1000);
-function taskLine(id: string, pgid: number, cmd: string): string {
-  return `${id}\t${pgid}\t${STARTED_SEC}\t${b64(cmd)}`;
-}
-
-function makeManager(opts: { pgid?: string; scanOut?: string } = {}) {
-  const { docker, execCalls } = makeDocker(opts);
   const mgr = new ContainerManager(docker);
-  // ensure() spins up a real container; the background logic under test doesn't need that.
   mgr.ensure = async () => {};
   return { mgr, execCalls };
 }
 
-// Rehydration lives on BackgroundTaskManager (called from _ensureContainer's reattach path); reached directly
-// to skip the container-status state machine.
+// Rehydration lives on BackgroundTaskManager (called from the reattach path); reached directly.
 function rehydrate(mgr: ContainerManager, workspaceId: string): Promise<void> {
   return (mgr as unknown as { background: { rehydrate(id: string): Promise<void> } }).background.rehydrate(workspaceId);
 }
 
-describe("ContainerManager background tasks", () => {
-  let mgr: ContainerManager;
-  let execCalls: string[][];
-  beforeEach(() => {
-    ({ mgr, execCalls } = makeManager());
+const scans = (execCalls: string[][]) => execCalls.filter((c) => c[0] === "ps").length;
+
+describe("ContainerManager background processes", () => {
+  it("lists each group the agent detached once, named by its program", async () => {
+    const { mgr } = makeManager();
+    const live = await mgr.listBackgroundLive("ws1");
+    expect(live.map((t) => [t.pgids, t.command])).toEqual([
+      [[7001], "npm run dev"],
+      [[8], "python3 -m http.server 8765"],
+    ]);
+    expect(mgr.listBackground("ws1")).toEqual(live);
   });
 
-  it("launches detached via setsid to a log file and returns a taskId + log path", async () => {
-    const { taskId, logFile } = await mgr.startBackground("ws1", "/w", "python3 -m http.server 8080");
-
-    expect(taskId).toBeTruthy();
-    expect(logFile).toBe(`/tmp/paodo-tasks/${taskId}.output`);
-
-    const launch = execCalls.find((c) => c.join(" ").includes("setsid"))!;
-    const launchScript = launch[2];
-    expect(launchScript).toContain("setsid");
-    expect(launchScript).toContain(logFile); // output redirected to the log file
-    expect(launchScript).toMatch(/&\s*$/); // backgrounded so the exec returns at once
-    // The user command is passed as an argv positional ($1), never string-interpolated (no injection).
-    expect(launch).toContain("python3 -m http.server 8080");
-    expect(launchScript).not.toContain("python3 -m http.server 8080");
+  it("keeps the last list when a scan fails", async () => {
+    let ps: string | null = PS;
+    const { mgr } = makeManager(() => ps);
+    await mgr.listBackgroundLive("ws1");
+    ps = null;
+    expect(await mgr.listBackgroundLive("ws1")).toHaveLength(2);
+    expect(mgr.listBackground("ws1")).toHaveLength(2);
   });
 
-  it("tracks the started task with its self-reported pgid, visible via listBackground", async () => {
-    const { taskId } = await mgr.startBackground("ws1", "/w", "npm run dev");
-    const tasks = mgr.listBackground("ws1");
-    expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ taskId, pgid: 4242, command: "npm run dev" });
-  });
-
-  it("stopBackground group-kills the recorded pgid (negative pid) and clears the entry", async () => {
-    const { taskId } = await mgr.startBackground("ws1", "/w", "npm run dev");
-    const stopped = await mgr.stopBackground("ws1", taskId);
-
-    expect(stopped).toBe(true);
-    const kill = execCalls.find((c) => c.join(" ").includes("kill -KILL"))!;
-    expect(kill[2]).toContain("kill -KILL -4242"); // negative pgid → kills the whole group
-    expect(mgr.listBackground("ws1")).toHaveLength(0);
-  });
-
-  it("stopBackground returns false for an unknown taskId", async () => {
-    expect(await mgr.stopBackground("ws1", "nope")).toBe(false);
-  });
-
-  it("does not track a task when the pid was never captured", async () => {
-    const { mgr: m } = makeManager({ pgid: "" }); // poll returns empty → no pgid
-    await m.startBackground("ws1", "/w", "false");
-    expect(m.listBackground("ws1")).toHaveLength(0);
-  });
-
-  it("clears the workspace's background bookkeeping on stop() and remove()", async () => {
-    await mgr.startBackground("ws1", "/w", "npm run dev");
+  it("clears the list on stop() and remove()", async () => {
+    const { mgr } = makeManager();
+    await mgr.listBackgroundLive("ws1");
     await mgr.stop("ws1");
     expect(mgr.listBackground("ws1")).toHaveLength(0);
 
-    await mgr.startBackground("ws2", "/w", "npm run dev");
+    await mgr.listBackgroundLive("ws2");
     await mgr.remove("ws2");
     expect(mgr.listBackground("ws2")).toHaveLength(0);
   });
 
-  it("keeps tasks isolated per workspace", async () => {
-    await mgr.startBackground("ws1", "/w", "server A");
-    await mgr.startBackground("ws2", "/w", "server B");
-    expect(mgr.listBackground("ws1")).toHaveLength(1);
-    expect(mgr.listBackground("ws2")).toHaveLength(1);
-    expect(mgr.listBackground("ws1")[0].command).toBe("server A");
+  // The UI reads the list the scans after each command and each reaper poll keep fresh, at no `ps` of its own.
+  it("serves the UI from the last scan, scanning only once after an app restart", async () => {
+    const { mgr, execCalls } = makeManager();
+    expect(await mgr.listBackgroundKnown("ws1")).toHaveLength(2);
+    expect(await mgr.listBackgroundKnown("ws1")).toHaveLength(2);
+    expect(scans(execCalls)).toBe(1);
   });
 
-  it("records the command to a .cmd file so it survives an app restart", async () => {
-    const { taskId } = await mgr.startBackground("ws1", "/w", "npm run dev");
-    const launch = execCalls.find((c) => c.join(" ").includes("setsid"))!;
-    // printf '%s' "$1" writes the command (argv, no injection) to <taskId>.cmd.
-    expect(launch[2]).toContain(`printf '%s' "$1" > /tmp/paodo-tasks/${taskId}.cmd`);
-  });
+  it("rescans once per workspace on reattach, and again after stop()", async () => {
+    const { mgr, execCalls } = makeManager();
+    await rehydrate(mgr, "ws1");
+    await rehydrate(mgr, "ws1");
+    expect(scans(execCalls)).toBe(1);
+    expect(mgr.listBackground("ws1")).toHaveLength(2);
 
-  it("stopBackground removes both the .pid and .cmd files", async () => {
-    const { taskId } = await mgr.startBackground("ws1", "/w", "npm run dev");
-    await mgr.stopBackground("ws1", taskId);
-    const kill = execCalls.find((c) => c.join(" ").includes("kill -KILL"))!;
-    expect(kill[2]).toContain(`${taskId}.pid`);
-    expect(kill[2]).toContain(`${taskId}.cmd`);
-  });
-
-  it("stopBackground still succeeds and clears the entry when the kill exec fails (dead pgid)", async () => {
-    const { docker } = makeDocker();
-    docker.exec = async (_n, args) => {
-      const script = args.join(" ");
-      if (script.includes("seq 1 20")) return { stdout: "4242", stderr: "", code: 0 };
-      if (script.includes("kill -KILL")) throw new Error("no such process group");
-      return OK;
-    };
-    const m = new ContainerManager(docker);
-    m.ensure = async () => {};
-    const { taskId } = await m.startBackground("ws1", "/w", "npm run dev");
-    expect(await m.stopBackground("ws1", taskId)).toBe(true);
-    expect(m.listBackground("ws1")).toHaveLength(0);
+    await mgr.stop("ws1");
+    await rehydrate(mgr, "ws1");
+    expect(scans(execCalls)).toBe(2);
   });
 });
 
@@ -239,62 +178,5 @@ describe("ContainerManager remove result", () => {
     releaseStop();
     await expect(remove).resolves.toBeUndefined();
     await expect(manager.ensure("ws1", "/workspace/ws1")).rejects.toThrow("being permanently deleted");
-  });
-});
-
-// After a restart the map is empty but servers keep running; rebuilding from pidfiles makes a survivor
-// visible and stoppable instead of colliding invisibly.
-describe("ContainerManager background-task rehydration", () => {
-  it("rebuilds the map from the container's live pidfiles (decoding the base64 command)", async () => {
-    const scanOut = `${taskLine("task-aaa", 7001, "npm run dev")}\n${taskLine("task-bbb", 7002, "python3 -m http.server 8080")}`;
-    const { mgr } = makeManager({ scanOut });
-
-    expect(mgr.listBackground("ws1")).toHaveLength(0); // map starts empty (as after a restart)
-    await rehydrate(mgr, "ws1");
-
-    const tasks = mgr.listBackground("ws1");
-    expect(tasks).toHaveLength(2);
-    expect(tasks.find((t) => t.taskId === "task-aaa")).toMatchObject({
-      pgid: 7001,
-      command: "npm run dev",
-      logFile: "/tmp/paodo-tasks/task-aaa.output",
-    });
-    expect(tasks.find((t) => t.taskId === "task-bbb")?.command).toBe("python3 -m http.server 8080");
-  });
-
-  it("makes a rehydrated task stoppable via stopBackground", async () => {
-    const { mgr } = makeManager({ scanOut: taskLine("task-aaa", 7001, "npm run dev") });
-    await rehydrate(mgr, "ws1");
-    expect(await mgr.stopBackground("ws1", "task-aaa")).toBe(true);
-    expect(mgr.listBackground("ws1")).toHaveLength(0);
-  });
-
-  it("falls back to a placeholder command when the .cmd file is missing", async () => {
-    const { mgr } = makeManager({ scanOut: `task-aaa\t7001\t${STARTED_SEC}\t` }); // empty base64 field
-    await rehydrate(mgr, "ws1");
-    expect(mgr.listBackground("ws1")[0].command).toContain("unknown");
-  });
-
-  it("scans only once per workspace per process-lifetime", async () => {
-    const { mgr, execCalls } = makeManager({ scanOut: taskLine("task-aaa", 7001, "npm run dev") });
-    await rehydrate(mgr, "ws1");
-    await rehydrate(mgr, "ws1");
-    const scans = execCalls.filter((c) => c.join(" ").includes("kill -0"));
-    expect(scans).toHaveLength(1);
-  });
-
-  it("re-scans after stop() clears the once-guard", async () => {
-    const { mgr, execCalls } = makeManager({ scanOut: taskLine("task-aaa", 7001, "npm run dev") });
-    await rehydrate(mgr, "ws1");
-    await mgr.stop("ws1");
-    await rehydrate(mgr, "ws1");
-    const scans = execCalls.filter((c) => c.join(" ").includes("kill -0"));
-    expect(scans).toHaveLength(2);
-  });
-
-  it("leaves the map empty when no live pidfiles are found", async () => {
-    const { mgr } = makeManager({ scanOut: "" });
-    await rehydrate(mgr, "ws1");
-    expect(mgr.listBackground("ws1")).toHaveLength(0);
   });
 });

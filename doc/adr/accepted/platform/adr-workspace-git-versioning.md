@@ -22,7 +22,7 @@ The platform snapshots each workspace with git, in a repo the agent cannot reach
 - **Serialized per workspace.** Every write to the repo goes through one promise chain per workspace, so concurrent runs and uploads cannot race on the git index.
 - **Restore = `reset --hard <sha>`.** The sha is checked against `isSnapshotSha` and `rev-parse --verify`. Restores are recorded in the audit log.
   - UI: History panel → `GET /api/workspaces/<id>/history`, `GET .../diff?from&to`, `POST .../restore`.
-  - Agent: `workspace_history` reads snapshots and diffs in-process (diffs capped and paged). `workspace_restore` is a signal tool: it only validates the sha, and the runner does the reset after the turn.
+  - Agent: `workspace_history` reads snapshots and diffs in-process (diffs capped and paged). With `restore`, it is a signal: it only validates the sha, and the runner does the reset after the turn.
 - **History reads use `log --all`.** Snapshots after the restored one stay visible through their `run/*` tags, so a user can move forward again.
 - **Lifecycle.** Deleting a workspace deletes its git-dir. A workspace archive carries the history as a `git bundle --all`, and applying the archive rebuilds the git-dir and checks HEAD out into the tree. Disk usage reports history as its own line.
 

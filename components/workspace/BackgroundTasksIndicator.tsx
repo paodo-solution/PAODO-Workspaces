@@ -1,10 +1,8 @@
 "use client";
 
-// TopBar text that pulses while background tasks run. Socket pushes report starts and stops; the poll only
-// catches tasks that exit on their own.
+// TopBar text that pulses while background processes run. It refetches on each push, which follows every
+// scan that changed the list: after each agent command, and each minute while something runs.
 import { useCallback, useEffect, useState } from "react";
-
-const POLL_MS = 8000;
 
 export default function BackgroundTasksIndicator({ workspaceId, poke }: { workspaceId: string; poke?: number }) {
   const [commands, setCommands] = useState<string[]>([]);
@@ -30,20 +28,9 @@ export default function BackgroundTasksIndicator({ workspaceId, poke }: { worksp
     return () => document.removeEventListener("visibilitychange", go);
   }, [refetch, poke]);
 
-  // Backstop poll ONLY while a task is showing — to catch one that exits on its own (no push for
-  // that). Idle workspaces poll nothing; a new task arrives via push and restarts this.
-  const hasTasks = commands.length > 0;
-  useEffect(() => {
-    if (!hasTasks) return;
-    const tick = () => {
-      if (document.visibilityState === "visible") void refetch();
-    };
-    const timer = setInterval(tick, POLL_MS);
-    return () => clearInterval(timer);
-  }, [hasTasks, refetch]);
-
   if (!commands.length) return null;
-  const label = `${commands.length} background task${commands.length > 1 ? "s" : ""} running`;
+  // Same count and wording as the line the agent gets in its prompt (lib/agent/promptContext.ts).
+  const label = `${commands.length} background process${commands.length > 1 ? "es" : ""} running`;
   return (
     <span
       className="font-mono text-[12.5px] leading-[1.4] text-primary-2 px-0.5 select-none"

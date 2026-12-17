@@ -13,15 +13,15 @@ export type CompactLevel = "light" | "medium" | "hard";
 
 export const CLEARED = "[content cleared to save context]";
 
-// Bulky and trivially re-derivable output — the cheap win against O(n²) compounding. Excludes
-// todo_write (live checklist), compact_context (carries next_step), and call_agent/list_agents.
+// Bulky, re-derivable output: the cheap win against O(n²) compounding. The retired file and web tools stay
+// listed for older conversations; compact_context (carries next_step) and external_agent are kept.
 export const STRIPPABLE_TOOLS = new Set<string>(["file_read", "glob", "list_directory", "http_get", "execute_command"]);
 
 // How many trailing messages medium tries to keep verbatim before snapping to a turn boundary.
 const KEEP_RECENT = 6;
 
 const COMPACT_PROMPT = `Summarize the conversation so far into a dense brief that will REPLACE the history above.
-Capture: the overall goal, what has been done, key findings and decisions, and the current state (including any in-progress checklist/todos).
+Capture: the overall goal, what has been done, key findings and decisions, and the current state (including any in-progress checklist).
 Be information-dense and concrete — names, ids, paths, numbers. Do not omit anything needed to continue. Do not attempt any tool calls; respond with the summary only.`;
 
 // Builds a tool_call_id -> tool name map by scanning AIMessage.tool_calls, so a ToolMessage

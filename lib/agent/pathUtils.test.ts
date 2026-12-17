@@ -1,9 +1,9 @@
 // Tests for the lexical workspace path guard (pathUtils.ts). Links are rootedFs.ts's job, tested there.
 
 import { describe, it, expect } from "vitest";
-import { normalizeRelpath, normalizeDirPath } from "./pathUtils";
+import { normalizeRelpath } from "./pathUtils";
 
-// The agent can never address a path outside its workspace; every file tool routes through these. Tests
+// The agent can never address a path outside its workspace through a tool argument. Tests
 // assert behaviour (allowed or rejected), so they survive any reimplementation.
 
 describe("normalizeRelpath — containment guard", () => {
@@ -55,32 +55,5 @@ describe("normalizeRelpath — containment guard", () => {
     expect(normalizeRelpath("/workspace-other/x")).toBeNull();
     expect(normalizeRelpath("/workspace/../etc/passwd")).toBeNull();
     expect(normalizeRelpath("/workspace/a/../../etc/passwd")).toBeNull();
-  });
-});
-
-describe("normalizeDirPath — containment guard", () => {
-  it("treats empty/current as the workspace root", () => {
-    expect(normalizeDirPath(undefined)).toBe(".");
-    expect(normalizeDirPath(".")).toBe(".");
-  });
-
-  it("allows ordinary subdirectories", () => {
-    expect(normalizeDirPath("src/components")).toBe("src/components");
-  });
-
-  it("rejects escapes", () => {
-    expect(normalizeDirPath("..")).toBeNull();
-    expect(normalizeDirPath("../..")).toBeNull();
-    expect(normalizeDirPath("/var")).toBeNull();
-    expect(normalizeDirPath("/workspacefoo")).toBeNull();
-    expect(normalizeDirPath("/workspace/../etc")).toBeNull();
-  });
-
-  // Unlike a file path, the root is a legitimate directory to name — it is the listing the agent
-  // asks for most often, and "/workspace" is how the prompt spells it.
-  it("accepts the container's own /workspace form, root included", () => {
-    expect(normalizeDirPath("/workspace")).toBe(".");
-    expect(normalizeDirPath("/workspace/")).toBe(".");
-    expect(normalizeDirPath("/workspace/src/components")).toBe("src/components");
   });
 });

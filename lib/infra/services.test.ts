@@ -7,7 +7,7 @@ import type { Workspace } from "@/lib/workspace/types";
 import { getStore, getContainers, setServices, resetServices } from "./services";
 import type { IContainerManager } from "./interfaces";
 import type { DockerResult } from "./docker/dockerClient";
-import { FileReadTool } from "@/lib/agent/tools/fileRead";
+import { AptInstallTool } from "@/lib/agent/tools/aptInstall";
 
 const wsId = "inject-ws-id";
 const ws: Workspace = {
@@ -29,7 +29,10 @@ function fakeContainerManager(execCalls: string[][]): IContainerManager {
       return ok("hello from fake container\n");
     },
     execStreaming: async () => ({ code: 0 }),
-    execAsRoot: async () => ok(""),
+    execAsRoot: async (_id, _dir, cmd) => {
+      execCalls.push(cmd);
+      return ok("hello from fake container\n");
+    },
     captureAptDebs: async () => {},
     openOutputSink: (_id, runId) => ({
       path: `/tmp/paodo-exec/${runId}.output`,
@@ -38,9 +41,8 @@ function fakeContainerManager(execCalls: string[][]): IContainerManager {
       write: () => {},
       close: () => {},
     }),
-    startBackground: async () => ({ taskId: "fake-task", logFile: "/tmp/paodo-tasks/fake-task.output" }),
-    stopBackground: async () => false,
     listBackground: () => [],
+    listBackgroundKnown: async () => [],
     listBackgroundLive: async () => [],
     reconcileBackgroundTasks: async () => [],
     stop: async () => {},
@@ -73,16 +75,21 @@ describe("service injection", () => {
     expect(getStore().getWorkspace(wsId)?.name).toBe("inject-ws");
   });
 
-  it("runs a real file tool against the fake container instead of Docker", async () => {
+  it("runs a real tool against the fake container instead of Docker", async () => {
     const execCalls: string[][] = [];
     const containers = fakeContainerManager(execCalls);
     setServices({ containers });
 
-    // Mirrors how buildTools derives an ExecRunner from the container manager.
-    const tool = new FileReadTool({ exec: (cmd, opts) => getContainers().exec(wsId, ws.dir, cmd, opts) });
-    const result = await tool.invoke({ file_path: "greeting.txt" });
+    // Mirrors how buildTools derives a PrivilegedRunner from the container manager.
+    const tool = new AptInstallTool(
+      {
+        execAsRoot: (cmd) => getContainers().execAsRoot(wsId, ws.dir, cmd),
+      },
+      () => {},
+    );
+    const result = await tool.invoke({ packages: ["jq"] });
 
-    expect(execCalls).toHaveLength(1);
+    expect(execCalls[0]).toEqual(["apt-get", "update"]);
     expect(result).toContain("hello from fake container");
   });
 

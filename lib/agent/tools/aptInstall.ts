@@ -12,17 +12,12 @@ import { APT_CLEANUP_SCRIPT, APT_KEEP_ARGS, APT_KEEP_PREPARE } from "../../works
 const PKG_RE = /^[a-z0-9][a-z0-9+._-]*(=[a-zA-Z0-9+.:~-]+)?$/;
 
 const schema = z.object({
-  packages: z.array(z.string()).describe('apt package names to install, e.g. ["ffmpeg", "imagemagick"]'),
+  packages: z.array(z.string()).describe("Package names, optionally name=version."),
 });
 
 export class AptInstallTool extends StructuredTool<typeof schema> {
   name = "apt_install";
-  description = `Install system packages (Debian/Ubuntu apt) into the workspace container.
-Use this when a task needs a system-level tool or library that is not already installed and that
-cannot be provided by npm/pip (e.g. ffmpeg, imagemagick, poppler-utils, a compiler toolchain extra).
-The regular shell (execute_command) runs as a non-root user and CANNOT run apt-get — use this tool instead.
-Provide bare package names (optionally pinned as name=version). Paths, URLs, and local .deb files are not allowed.
-Node version managers (nvm) and Python (pyenv) and language package managers (npm, pip) still work from execute_command — only system packages go through this tool.`;
+  description = "Install apt packages as root (the shell has no apt-get or sudo).";
   schema = schema;
 
   // `record` saves installs and their .debs for rebuilds (aptRecipe.ts). Injected, so the tool stays fs-free

@@ -32,7 +32,7 @@ export function useConversations(workspaceId: string) {
   const [loadNonce, setLoadNonce] = useState(0);
   const retry = useCallback(() => setLoadNonce((n) => n + 1), []);
   const [initial, setInitial] = useState<InitialConversation | null>(null);
-  // Deep-link target (?conversation=<id>), e.g. from a call_agent "View session" link in another
+  // Deep-link target (?conversation=<id>), e.g. from an external_agent "View session" link in another
   // workspace. When it names a real conversation we open it instead of the newest.
   const requestedConvId = useSearchParams().get("conversation");
 

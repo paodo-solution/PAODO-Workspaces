@@ -62,7 +62,7 @@ export function validateWorkspaceName(raw: string): string {
   return name;
 }
 
-// NFC, trimmed, case-folded, so "Sales" and "sales" can't coexist while call_agent and /api/agent
+// NFC, trimmed, case-folded, so "Sales" and "sales" can't coexist while external_agent and /api/agent
 // still address workspaces by name.
 export function normalizeForUniqueness(name: string): string {
   return name.trim().normalize("NFC").toLowerCase();

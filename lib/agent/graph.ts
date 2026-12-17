@@ -1,5 +1,5 @@
 // Persists the directed workspace connection graph to data/.workspace-graph.json. Edges flow from
-// caller (source) → callee (target): a DAG where only connected workspaces can call_agent each other.
+// caller (source) → callee (target): a DAG where only connected workspaces can call each other's skills.
 import { workspaceGraphFile } from "../infra/paths";
 import { atomicSaveJson, readJson } from "../infra/jsonPersist";
 import { globalSingleton } from "../infra/globalSingleton";
@@ -123,7 +123,7 @@ export function getCallees(fromId: string): string[] {
 }
 
 // True when this workspace can call another — i.e. it is the source of an edge.
-// Gates the agent_call/list_agents tools so a pure callee never receives them.
+// Gates external_agent so a pure callee never receives it.
 export function isCaller(workspaceId: string): boolean {
   return state.graph.edges.some((e) => e.source === workspaceId);
 }

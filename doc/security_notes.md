@@ -59,21 +59,14 @@ gateway separate. Remaining threats:
 
 **App-side memory ceilings**
 
-The container limits above bound the workspace. They do nothing for memory held in the app, and that
-is where the exhaustion crashes actually lived: a command's output was accumulated into one string,
-and past V8's ~536M character limit the append throws `RangeError` from inside a stream handler —
-a callback Node invokes directly, so no `.catch()` sees it. It reaches the process-level
-`uncaughtException` guard, which exits, taking every workspace, socket and in-flight run with it.
-`file_read` was worse: it copied the result three more times while numbering lines, so it could
-exhaust the heap outright, which no `try/catch` can intercept at all. Both were reachable from
-ordinary agent tool calls, so each path now has a ceiling.
-
-`drive_download` and `drive_upload` (since replaced by `drive_terminal`'s `pull` and `push`, which copy inside the cage) were a third case, and a distinct one: they copy **host-side**,
-outside any container, so they sit above every ceiling built around the container transport and
-were bounded by nothing at all. An agent asking to read a large file on a shared drive was enough
-to take the instance down. They are bounded now too, and by refusal rather than truncation — both
-transfer tools copy bytes, and half a database written to a destination is corruption that reports
-success.
+The container limits above bound the workspace, not memory held in the app, and an unbounded append
+in the app takes the whole instance down: past V8's ~536M character limit, appending to a string
+throws `RangeError` inside a stream handler, a callback Node invokes directly, so no `.catch()` sees
+it. It reaches the process-level `uncaughtException` guard, which exits, taking every workspace,
+socket and in-flight run with it. So every path that accumulates bytes in the app has a ceiling, and
+the agent's tools keep bulk data out of the app altogether: its commands run in the workspace
+container, and drive transfers copy inside the `drive_terminal` cage, so no file passes through the
+app.
 
 The app container also has a Docker memory wall (`APP_MEMORY_LIMIT`). The path-specific ceilings are
 still required: they refuse or truncate one operation cleanly, while reaching the Docker wall can
@@ -87,17 +80,13 @@ surface area, not flexibility — one bad value breaks things quietly.
 
 Every one of these numbers lives in `lib/infra/limits.ts`, with the reasoning for the value beside
 it; the mechanism that enforces it stays at the call site. They are together because the question
-that matters is a whole-system one — _does every accumulating path have a bound?_ — and it was
-answered wrong twice while each ceiling owned its own copy of its number: `gitClient` kept the
-unbounded append after `dockerClient` was fixed, and the host-side drive reads were missed entirely.
-Neither miss was visible from any one file.
+that matters is a whole-system one, _does every accumulating path have a bound?_, and no single file
+can answer it.
 
 - Command output (`execute_command`): 30KB inline; the rest streams to a file in the container that
   the agent is given the path to — 20MB per file, 5 kept per container (`containerManager.ts`)
-- File reads: 400KB (`fileRead.ts`), enforced in-container by `head -c` so an oversized file is
-  never transferred; `offset`/`limit` pages past it
-- Every docker and git subprocess: 8MB, one shared ceiling in `lib/infra/spawnCapture.ts` — a
-  per-spawner copy is how the git path kept the bug after the docker path was fixed
+- Every docker and git subprocess: 8MB, one shared ceiling in `lib/infra/spawnCapture.ts`, so no
+  spawner can keep an unbounded append of its own
 - Live console sockets: 2MB buffered, 30s pinned (`wsHub.ts`) — `ws.send()` never blocks, so a tab
   that stopped reading queues its bytes in the app's heap, once per tab; past the ceiling messages
   are dropped (and reported to that tab) rather than queued
@@ -115,12 +104,11 @@ Neither miss was visible from any one file.
 - No link can be created on a drive: the cage's seccomp profile refuses the syscalls, so a link left on a drive cannot lead another agent's cage, or the app, elsewhere. Cage mounts are volume subpaths named by app-made ids only, because Docker follows links inside a subpath
 - `AGENTS.md` and `.skills/*.json` are read as regular files only, checked on the opened descriptor
 - The file watcher does not follow symlinks
-- File tools reject paths outside `/workspace` lexically. `file_read`, `file_write`, `file_edit` and `list_directory` run inside the container, so they follow symlinks to container-internal paths (e.g. `/etc/passwd`) — they can reach nothing the agent cannot already reach as `dev`
-- Glob tool rejects absolute path patterns
+- The agent works on files through its shell, inside the container as `dev`: it can reach nothing that user cannot. `workspace_history` rejects paths outside `/workspace` lexically
 
 **Agent**
 
-- SSRF protection in the credential proxy (`lib/infra/proxy/destinationGuard.ts`): DNS-resolved IP validation blocks private, loopback, CGNAT, cloud-metadata, and IPv6 local ranges (including IPv4-mapped forms) before any request is made. All container egress, including `http_get` (curl inside the container), goes through it
+- SSRF protection in the credential proxy (`lib/infra/proxy/destinationGuard.ts`): DNS-resolved IP validation blocks private, loopback, CGNAT, cloud-metadata, and IPv6 local ranges (including IPv4-mapped forms) before any request is made. All container egress, including the agent's `curl`, goes through it
 - Agent-to-agent calls require an explicit graph edge
 
 **Auth**
@@ -145,4 +133,4 @@ Neither miss was visible from any one file.
 **Operational**
 
 - Explicit audit events (auth failures, rate-limit trips, and credential lifecycle changes) are logged with an `audit: true` tag, alongside operational logs on container stdout. Docker's `json-file` driver stores, bounds, and rotates them in managed files on the host; they do not survive container replacement.
-- Server refuses to start without a valid `PAODO_AUTH_MODE` and that mode's credentials — `USERNAME`/`PASSWORD` for `basic`, the `PAODO_IAP_*` settings for `iap`. The one mode without a credential, `local` (quick start), admits only loopback and the Docker gateway, and refuses to start when a public hostname is configured. Previously gated on `NODE_ENV`, which meant flipping a container to debug logging served every route unauthenticated.
+- Server refuses to start without a valid `PAODO_AUTH_MODE` and that mode's credentials — `USERNAME`/`PASSWORD` for `basic`, the `PAODO_IAP_*` settings for `iap`. The one mode without a credential, `local` (quick start), admits only loopback and the Docker gateway, and refuses to start when a public hostname is configured. Authentication never depends on `NODE_ENV`, so switching a container to debug logging cannot open a route.

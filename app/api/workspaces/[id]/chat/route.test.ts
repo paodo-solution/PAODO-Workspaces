@@ -76,7 +76,7 @@ describe("POST /api/workspaces/{id}/chat", () => {
       name: "drive_terminal",
       id: "t1",
       args,
-      label: "Copying from drive",
+      label: "Pull from drive",
       summary: "Supplier Invoices · python3 hello.py",
     });
     expect(drives.workspaceId).toBe("w1");

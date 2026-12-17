@@ -45,7 +45,6 @@ beforeAll(async () => {
       },
       loadConversations: () => [],
       watcher: { ensure: vi.fn(), stop: vi.fn(), markSelfWrite: vi.fn() },
-      clearTodos: vi.fn(),
       log: logger as never,
       idleGraceMs: 0,
     }),

@@ -1,7 +1,7 @@
 // Chat panel — renders the message thread and input bar for agent interaction.
 "use client";
 
-import { useState, useRef, useEffect, memo } from "react";
+import { useState, useRef, useEffect, memo, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AsyncState } from "@/components/shared/AsyncState";
@@ -13,6 +13,20 @@ import type { TreeNode } from "@/lib/client/hooks/useFileOperations";
 import { activeMention, applyMention } from "@/lib/client/mentionQuery";
 import { filterMentions } from "@/lib/client/mentionFilter";
 import type { InitialConversation } from "@/lib/client/hooks/useConversations";
+
+// Every agent step (reasoning, tool call, rate-limit wait) shares one row: a fixed icon column, then the text,
+// so labels line up whatever the icon.
+const STEP_ROW = "flex items-start gap-1.5 font-mono text-[12.5px] leading-[1.4] px-0.5";
+
+function StepIcon({ children }: { children: ReactNode }) {
+  return <span className="flex-none w-3 h-[1.4em] flex items-center justify-center">{children}</span>;
+}
+
+function Spinner() {
+  return (
+    <span className="inline-block w-2 h-2 border-[1.5px] border-primary-2 border-t-transparent rounded-full animate-[tool-spin_0.7s_linear_infinite]" />
+  );
+}
 
 // Borrows the tool-row shape on purpose: a rate-limit wait is work being done to us, so it reads as
 // a named step rather than a stalled agent. The queue count says "you are behind someone else".
@@ -26,12 +40,16 @@ function PacedRow({ provider, endsAt, queueDepth }: PacedState) {
   const seconds = Math.max(1, Math.round(Math.max(endsAt - now, 0) / 1000));
   const behind = queueDepth > 0 ? `, queued behind ${queueDepth} ${queueDepth === 1 ? "run" : "runs"}` : "";
   return (
-    <div className="font-mono text-[12.5px] leading-[1.4] text-primary-2 px-0.5 mb-1.5">
-      <span className="inline-block w-2 h-2 border-[1.5px] border-primary-2 border-t-transparent rounded-full animate-[tool-spin_0.7s_linear_infinite] align-middle mr-0.5" />{" "}
-      <b>rate limiting</b>
-      <span className="text-text-3">
-        {" "}
-        waiting on {provider} — about {seconds}s{behind}
+    <div className={`${STEP_ROW} text-primary-2 mb-1.5`}>
+      <StepIcon>
+        <Spinner />
+      </StepIcon>
+      <span className="min-w-0">
+        <b>rate limiting</b>
+        <span className="text-text-3">
+          {" "}
+          waiting on {provider} — about {seconds}s{behind}
+        </span>
       </span>
     </div>
   );
@@ -45,33 +63,59 @@ const mdComponents: Components = {
   ),
 };
 
+const isReasoning = (m: Message) => m.role === "reasoning" || (m.role === "assistant" && m.thinking === true);
+
 // Memoized per message object: reducers replace only the touched message, so a repaint re-renders just that
-// row's markdown.
-const MessageRow = memo(function MessageRow({ m }: { m: Message }) {
-  if (m.role === "reasoning" || (m.role === "assistant" && m.thinking)) {
+// row's markdown. `live` marks the row the agent is still writing.
+const MessageRow = memo(function MessageRow({ m, live }: { m: Message; live: boolean }) {
+  if (isReasoning(m)) {
     const content = m.content?.trim();
     if (!content) return null;
+    // Folded by default and left uncontrolled, so a row the user opened stays open while it streams.
     return (
-      <div className="text-[11.5px] text-text-3 italic px-0.5 py-0.5 leading-[1.5] [&_strong]:font-semibold [&_strong]:not-italic">
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
-          {content}
-        </ReactMarkdown>
-      </div>
+      <details className="group mb-1.5">
+        <summary
+          className={`${STEP_ROW} w-fit cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden text-text-3 hover:text-text-2`}
+        >
+          <StepIcon>
+            {live ? (
+              <Spinner />
+            ) : (
+              <svg viewBox="0 0 16 16" aria-hidden className="w-2.5 h-2.5 transition-transform group-open:rotate-90">
+                <path
+                  d="M6 3.5 10.5 8 6 12.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+          </StepIcon>
+          {live ? "Thinking…" : "Reasoning"}
+        </summary>
+        {/* A rule under the icon column, the text indented to where the labels start. */}
+        <div className="mt-1 ml-2 pl-[11px] border-l border-border text-[12px] leading-[1.5] text-text-3 [&_strong]:font-semibold">
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
+            {content}
+          </ReactMarkdown>
+        </div>
+      </details>
     );
   }
   if (m.role === "tool_start") {
     return (
       <div className="flex flex-col gap-1.5 mb-1.5">
-        <div
-          className={`font-mono text-[12.5px] leading-[1.4] text-primary-2 px-0.5${m.toolDone ? " opacity-45" : ""}`}
-        >
-          {m.toolDone ? (
-            <span className="text-primary-2 mr-0.5">✓</span>
-          ) : (
-            <span className="inline-block w-2 h-2 border-[1.5px] border-primary-2 border-t-transparent rounded-full animate-[tool-spin_0.7s_linear_infinite] align-middle mr-0.5" />
-          )}{" "}
-          <b>{m.toolLabel ?? m.toolName}</b>
-          {m.toolSummary && <span className="text-text-3"> {m.toolSummary}</span>}
+        {/* A finished call stays as legible as a running one: only the ✓ in place of the spinner tells them apart. */}
+        <div className={`${STEP_ROW} text-primary-2`}>
+          <StepIcon>{m.toolDone ? "✓" : <Spinner />}</StepIcon>
+          {/* The tooltip covers the label too, since a call such as compact_context has one but no summary. */}
+          <span className="min-w-0 [overflow-wrap:anywhere]" title={m.toolTooltip}>
+            <b>{m.toolLabel ?? m.toolName}</b>
+            {/* The description is what the user reads, so it stands out from the label in the deep brand purple. */}
+            {m.toolSummary && <span className="text-primary"> {m.toolSummary}</span>}
+          </span>
         </div>
         {/* Same 8-char id the callee's conversation switcher shows, so the link matches. */}
         {m.calleeConversationId && m.calleeWorkspaceId && (
@@ -79,7 +123,7 @@ const MessageRow = memo(function MessageRow({ m }: { m: Message }) {
             href={`/workspace/${m.calleeWorkspaceId}?conversation=${m.calleeConversationId}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-[12px] leading-[1.4] text-primary hover:underline px-0.5 self-start"
+            className="font-mono text-[12px] leading-[1.4] text-primary hover:underline pl-5 pr-0.5 self-start"
           >
             ↳ View conversation {m.calleeConversationId.slice(0, 8)}
             {m.calleeWorkspaceName ? ` with agent ${m.calleeWorkspaceName}` : ""} ↗
@@ -90,15 +134,17 @@ const MessageRow = memo(function MessageRow({ m }: { m: Message }) {
   }
   if (m.role === "limit_notice") {
     return (
-      <div className="font-mono text-[12.5px] leading-[1.4] text-text-3 px-0.5 py-1">
-        ⚠ Iteration limit reached — response may be incomplete.
+      <div className={`${STEP_ROW} text-text-3 py-1`}>
+        <StepIcon>⚠</StepIcon>
+        Iteration limit reached — response may be incomplete.
       </div>
     );
   }
   if (m.role === "disconnected") {
     return (
-      <div className="font-mono text-[12.5px] leading-[1.4] text-text-3 px-0.5 py-1">
-        ⌁ Connection interrupted — reconnecting. The agent is still working.
+      <div className={`${STEP_ROW} text-text-3 py-1`}>
+        <StepIcon>⌁</StepIcon>
+        Connection interrupted — reconnecting. The agent is still working.
       </div>
     );
   }
@@ -295,6 +341,9 @@ export default function ChatPanel({
 
   const loadingMessages = conversationsLoading || historyLoading;
   const loadingError = conversationsError || historyError;
+  // While the agent is reasoning, its folded row carries the spinner, in place of the typing dots.
+  const lastLive = streaming && messages.length > 0 ? messages.length - 1 : -1;
+  const reasoningLive = lastLive >= 0 && isReasoning(messages[lastLive]);
 
   function handleSubmit() {
     if (!draft.trim() || streaming || loadingMessages || loadingError || !conversationId) return;
@@ -317,12 +366,13 @@ export default function ChatPanel({
           errorLabel="Couldn’t load the conversation."
         />
         {messages.map((m, i) => (
-          <MessageRow key={i} m={m} />
+          <MessageRow key={i} m={m} live={i === lastLive} />
         ))}
 
         {/* The paced row has its own spinner, so a throttled turn looks alive instead of hung. */}
         {streaming &&
           pendingTools === 0 &&
+          !reasoningLive &&
           (paced ? (
             <PacedRow {...paced} />
           ) : (

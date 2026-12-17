@@ -1,14 +1,10 @@
-// list_agents: workspaces reachable via call_agent, with their live skills; ones without skills are listed as
-// not callable.
+// external_agent's list: the workspaces this one can call, with their live skills; ones without skills are
+// listed as not callable.
 
-import { StructuredTool } from "@langchain/core/tools";
-import { z } from "zod";
 import { getCallees } from "@/lib/agent/graph";
 import { loadSkills } from "@/lib/skills/store";
 import type { IWorkspaceReader } from "../../infra/interfaces";
 import type { SkillDefinition, SkillSchema } from "@/lib/skills/types";
-
-const schema = z.object({});
 
 // "check-stock(sku: string, format?: string)" — `?` marks params not in the required array.
 function formatInput(input: SkillSchema): string {
@@ -43,34 +39,23 @@ export function formatSkill(skill: SkillDefinition): string {
   ].join("\n");
 }
 
-export class ListAgentsTool extends StructuredTool<typeof schema> {
-  name = "list_agents";
-  description =
-    "List all agents this workspace can contact via call_agent, with each agent's declared skills (skill ids, input fields, return shape, and examples when supplied)";
-  schema = schema;
+export async function listConnectedAgents(
+  callerWorkspaceId: string,
+  store: IWorkspaceReader,
+  loadSkillsFn: typeof loadSkills = loadSkills,
+): Promise<string> {
+  const calleeIds = getCallees(callerWorkspaceId);
+  if (!calleeIds.length) return "No agents connected to this workspace.";
 
-  constructor(
-    private readonly callerWorkspaceId: string,
-    private readonly store: IWorkspaceReader,
-    private readonly loadSkillsFn: typeof loadSkills = loadSkills,
-  ) {
-    super();
-  }
+  const sections = await Promise.all(
+    calleeIds.map(async (id) => {
+      const ws = store.getWorkspace(id);
+      if (!ws) return `- ${id}`;
+      const skills = await loadSkillsFn(ws.dir);
+      if (!skills.length) return `- ${ws.name}\n  (no skills declared — not callable)`;
+      return `- ${ws.name}\n${skills.map(formatSkill).join("\n")}`;
+    }),
+  );
 
-  protected async _call(_input: z.infer<typeof schema>): Promise<string> {
-    const calleeIds = getCallees(this.callerWorkspaceId);
-    if (!calleeIds.length) return "No agents connected to this workspace.";
-
-    const sections = await Promise.all(
-      calleeIds.map(async (id) => {
-        const ws = this.store.getWorkspace(id);
-        if (!ws) return `- ${id}`;
-        const skills = await this.loadSkillsFn(ws.dir);
-        if (!skills.length) return `- ${ws.name}\n  (no skills declared — not callable)`;
-        return `- ${ws.name}\n${skills.map(formatSkill).join("\n")}`;
-      }),
-    );
-
-    return `Connected agents:\n\n${sections.join("\n\n")}`;
-  }
+  return `Connected agents:\n\n${sections.join("\n\n")}`;
 }

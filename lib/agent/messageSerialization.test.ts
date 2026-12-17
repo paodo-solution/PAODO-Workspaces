@@ -98,7 +98,7 @@ describe("messagesToTranscript", () => {
     const driveName = (ref: string) => (ref === "a808ecd5" ? "Supplier Invoices" : ref);
     expect(messagesToTranscript(messages, new Map(), { driveName })[1]).toMatchObject({
       role: "tool_start",
-      toolLabel: "Copying from drive",
+      toolLabel: "Pull from drive",
       toolSummary: "Supplier Invoices · cp -r reports /workspace/reports",
     });
     expect(messagesToTranscript(messages)[1].toolSummary).toBe("a808ecd5 · cp -r reports /workspace/reports");
@@ -187,6 +187,26 @@ describe("messagesToTranscript", () => {
       calleeConversationId: "conv-9",
       calleeWorkspaceId: "ws-b",
       calleeWorkspaceName: "Agent B",
+    });
+  });
+
+  it("rebuilds the same deep-link for an external_agent call", () => {
+    const messages = [
+      new AIMessage({
+        content: "",
+        tool_calls: [{ id: "c1", name: "external_agent", args: { action: "call", workspace: "b", skill: "s" } }],
+      }),
+      new ToolMessage({
+        tool_call_id: "c1",
+        content: "neighbor reply",
+        additional_kwargs: { calleeConversationId: "conv-9", calleeWorkspaceId: "ws-b" },
+      }),
+    ];
+    const t = messagesToTranscript(messages);
+    expect(t[0]).toMatchObject({
+      toolName: "external_agent",
+      calleeConversationId: "conv-9",
+      calleeWorkspaceId: "ws-b",
     });
   });
 

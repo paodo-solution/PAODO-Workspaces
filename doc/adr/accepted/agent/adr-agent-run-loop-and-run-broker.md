@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-A workspace run can last many minutes (long tool calls, nested `call_agent` runs) and is started from five places: the chat UI, the HTTP API, MCP, the scheduler and another agent. A run must not depend on the HTTP request that started it: a closed tab, a dropped proxy connection or an API client that only wants a receipt must not kill it. It must still be watchable live, stoppable, bounded in time and cost, and leave a conversation history that is always valid to resume.
+A workspace run can last many minutes (long tool calls, nested `external_agent` calls) and is started from five places: the chat UI, the HTTP API, MCP, the scheduler and another agent. A run must not depend on the HTTP request that started it: a closed tab, a dropped proxy connection or an API client that only wants a receipt must not kill it. It must still be watchable live, stoppable, bounded in time and cost, and leave a conversation history that is always valid to resume.
 
 ## Decision
 
@@ -26,7 +26,7 @@ Split a run into two layers: a **run loop** that knows nothing about transport, 
 - **Terminal events are owned by the broker**: on timeout or Stop, it drops the provider's abort error and publishes one stable `TIMEOUT` or `CANCELLED` error, then `done`. A throw before the loop, or a loop that ends without `done`, is turned into an error event, so no consumer is left with an open, silent stream.
 - **Guards**: a process-wide execution capacity (`MAX_CONCURRENT_AGENT_RUNS`, default 10) refuses a run before it starts, and a per-workspace wall-clock timer (`maxRunMinutes`) is combined with the Stop signal into one `AbortSignal`.
 - **Lifecycle bookkeeping** in one place: the usage session (origin, terminal status, per-turn usage), `noteRunStart`/`noteRunEnd` so the idle reaper never stops a container mid-run, and `conversations.persist` once at run end.
-- **External runs**: `startExternalRun` registers a run whose events come from elsewhere. `executeSkill` (used by `call_agent` and MCP) drives the callee itself to validate its output, but publishes through the broker so the callee's own tab can watch and stop it.
+- **External runs**: `startExternalRun` registers a run whose events come from elsewhere. `executeSkill` (used by `external_agent` and MCP) drives the callee itself to validate its output, but publishes through the broker so the callee's own tab can watch and stop it.
 
 **Entry points** go through `startWorkspaceRun` (`lib/operations/agent/run.ts`), which resolves or creates the conversation, rebuilds the system prompt and calls `startRun`. Each transport is then only a subscriber:
 
@@ -35,7 +35,7 @@ Split a run into two layers: a **run loop** that knows nothing about transport, 
 | Chat UI              | `chat`      | `chat/route.ts`: raw events as SSE; empty message = attach |
 | HTTP API             | `api`       | `workspaceRunStream.ts`: public SSE projection + `response` |
 | Scheduler            | `scheduled` | a subscriber recording the outcome on the schedule       |
-| `call_agent`, MCP    | `agent`, `mcp` | `executeSkill` via `startExternalRun`                  |
+| `external_agent`, MCP | `agent`, `mcp` | `executeSkill` via `startExternalRun`                  |
 
 SSE responses send a keepalive frame every 15 s so proxies do not drop a stream during a silent tool call. Closing a stream only unsubscribes.
 

@@ -33,7 +33,7 @@ environment, wired together for collaboration.
 
 - **Internet access** — sealed by default: a workspace only reaches the network once you enable it, and can then be restricted to an allowlist of exact domains that the proxy enforces, per workspace
 
-- **ReAct agent** — full tool set (file read/edit/write, shell, glob, directory listing, `apt_install`, web fetch, todo list, context compaction); streams progress live and is interruptible (press escape to kill the running command)
+- **ReAct agent** — one bash tool for files, search, code and the web, plus only what a shell cannot do (`apt_install`, history, context compaction, agent calls, drives); streams progress live and is interruptible (press escape to kill the running command)
 
 - **File browser** — view, edit, upload, and download files from the UI, with syntax highlighting
 
@@ -107,17 +107,18 @@ Every sandboxed tool call runs inside a per-workspace Docker container (`ws_<id>
 
 For the full architecture, see [`doc/`](doc/).
 
-The agent runs a ReAct loop with the following tools:
+The agent runs a ReAct loop around one general tool, `execute_command` (bash). Reading, writing and editing
+files, searching, fetching web pages and stopping background tasks all go through it. A tool exists only
+for what a shell inside the container cannot do:
 
-- **Files** — `file_read` · `file_write` · `file_edit` · `list_directory` · `glob`
-- **System** — `execute_command` · `stop_task` · `apt_install` · `http_get`
-- **Session** — `todo_write` · `compact_context` · `workspace_history` · `workspace_restore`
-- **Agent graph** — `list_agents` · `call_agent`
-- **Shared drives** — `drive_terminal`
+- **System** — `apt_install` (the one root channel; only with internet access)
+- **Session** — `compact_context` · `workspace_history`, which also restores a snapshot (the conversation and the snapshots live outside the container)
+- **Agent graph** — `external_agent`, which lists the connected workspaces or calls one of their skills
+- **Shared drives** — `drive_terminal` (a separate sandbox with the drive mounted)
 
 ## Agent graph
 
-Workspaces can call each other. The graph page connects them into a directed acyclic graph; an edge **A → B** lets A's agent invoke B's. Agents find their neighbors with `list_agents` and call them with `call_agent`.
+Workspaces can call each other. The graph page connects them into a directed acyclic graph; an edge **A → B** lets A's agent invoke B's. Agents find their neighbors with `external_agent` `list` and call them with `external_agent` `call`.
 
 Calls are **contract-first**: each workspace publishes typed _skills_ (`.skills/*.json`), and the platform validates the caller's input and the callee's output against the skill's schema. The callee runs in a fresh, isolated conversation. No graph edge, no call.
 

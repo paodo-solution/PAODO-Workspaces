@@ -28,7 +28,6 @@ import {
   DRIVE_TERMINAL_SLOT_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
   DRIVE_TERMINAL_TMP_SIZE,
-  MAX_INLINE_BYTES,
   formatOutputBytes,
 } from "@/lib/infra/limits";
 
@@ -36,13 +35,14 @@ export const DRIVE_TERMINAL_MODES = ["explore", "pull", "push"] as const;
 export type DriveTerminalMode = (typeof DRIVE_TERMINAL_MODES)[number];
 
 const schema = z.object({
-  drive_name: z.string().describe("Drive to run the command on, by name or id"),
-  command: z.string().describe("The bash command to run, from the drive's root (/drive)"),
+  drive_name: z.string().describe("Drive name or id."),
+  command: z.string().describe("Bash command, run from /drive."),
   mode: z
     .enum(DRIVE_TERMINAL_MODES)
     .optional()
     .describe(
-      "explore (default): the drive alone. pull: your workspace mounted writable at /workspace, the drive read-only. push: your workspace read-only at /workspace, the drive writable (writable drives only).",
+      "explore (default): the drive alone. pull: adds /workspace writable, drive read-only. " +
+        "push: adds /workspace read-only, drive writable.",
     ),
 });
 
@@ -264,16 +264,9 @@ function takeTurn<T>(side: string, task: () => Promise<T>, signal?: AbortSignal)
 
 export class DriveTerminalTool extends StructuredTool<typeof schema> {
   name = "drive_terminal";
-  description = `Run a bash command on a shared drive, in a throwaway sandbox where the drive is the current directory (/drive).
-Tools: ls, tree, find, rg (ripgrep), fdfind, grep, jq, head, wc, cp, python3 (standard library only). No rsync.
-mode decides what else the sandbox sees:
-- explore (default): the drive alone, to look around and search. Writable drives can be changed in place.
-- pull: your workspace at /workspace, writable, and the drive read-only. Copy or extract into your workspace: cp -r reports /workspace/reports, jq '.items[] | select(.ok)' data.json > /workspace/ok.json.
-- push: your workspace at /workspace, read-only, and the drive writable (writable drives only). Copy your results in: cp -r /workspace/out results.
-Links cannot be created (ln, cp -s, a link inside a copied folder): copy real files, with cp -rL if needed.
-pull ends with the files it copied into your workspace, push with the drive's files it added, overwrote or deleted; cp -r --update=none keeps existing ones. cp overwrites silently in explore. Changes to a drive are immediate and final, and other agents share it.
-Every call starts fresh: no network, no installs, and nothing outside /drive and /workspace outlives the call (cd, /tmp, variables).
-Output past ${MAX_INLINE_BYTES / 1000}KB is cut: narrow it with head, rg -l or a tighter path. Commands stop after ${DRIVE_TERMINAL_TIMEOUT_S}s.`;
+  description =
+    "Run one bash command on a connected drive, in a fresh sandbox at /drive with no network; only /drive and " +
+    "/workspace outlive the call. Changes to a drive are final and shared with other agents.";
   schema = schema;
 
   constructor(

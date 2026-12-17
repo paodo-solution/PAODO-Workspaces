@@ -16,7 +16,7 @@ Long runs grow the conversation every turn, and bulky re-derivable tool output (
 
 | Level    | Effect                                                                                          | LLM call |
 | -------- | ----------------------------------------------------------------------------------------------- | -------- |
-| `light`  | Results of `STRIPPABLE_TOOLS` (`file_read`, `glob`, `list_directory`, `http_get`, `execute_command`) replaced by a placeholder | No       |
+| `light`  | Results of `STRIPPABLE_TOOLS` (`execute_command`, plus the retired file and web tools in older conversations) replaced by a placeholder | No       |
 | `medium` | Head summarized into one message, last ~6 messages kept verbatim from an `AIMessage` boundary, then `light` | Yes      |
 | `hard`   | `[system, summary + next step]`; also the fallback when `medium` finds no boundary              | Yes      |
 

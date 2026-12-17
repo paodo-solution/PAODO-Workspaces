@@ -87,7 +87,7 @@ describe("getWorkspaceByName — name routing", () => {
   });
 
   it("resolves a case- and whitespace-insensitive name, matching the uniqueness rule", async () => {
-    // call_agent / legacy /api/agent route by name; folding here keeps routing consistent with the
+    // external_agent / legacy /api/agent route by name; folding here keeps routing consistent with the
     // fact that "sales" and "Sales" can no longer coexist.
     const ws = await store.createWorkspace("Sales");
     expect(store.getWorkspaceByName("sales")?.id).toBe(ws.id);

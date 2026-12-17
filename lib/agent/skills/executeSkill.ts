@@ -25,7 +25,7 @@ import { createWorkspaceRunTimeout, USER_STOPPED_CONVERSATION_MESSAGE, Workspace
 import { ExecutionCapacityReachedError, type ExecutionCapacityGate } from "../executionCapacity";
 import { contentToParagraphs } from "@/lib/transcript/content";
 // runner and runBroker are imported dynamically inside executeSkill, to break the cycle:
-// tools/index → AgentCallTool → executeSkill → runner → buildTools → tools/index
+// tools/index → ExternalAgentTool → executeSkill → runner → buildTools → tools/index
 
 const log = createLogger("executeSkill");
 
@@ -77,7 +77,7 @@ function formatAjvErrors(errors: ErrorObject[] | null | undefined): string {
 }
 
 // strict:false tolerates loosely-written user schemas (skills are authored by humans in the
-// UI or by agents via file_write); allErrors gives the responder every problem at once.
+// UI or by agents from the shell); allErrors gives the responder every problem at once.
 function compileSchema(schema: SkillSchema): ValidateFunction | { compileError: string } {
   try {
     return new Ajv({ allErrors: true, strict: false }).compile(schema);
@@ -195,7 +195,7 @@ export async function executeSkill(
   }
 
   // 3. Input validation. A schema that fails to COMPILE is the callee author's bug: report
-  // EXECUTION_ERROR, since INPUT_VALIDATION_ERROR counts as a caller strike in AgentCallTool.
+  // EXECUTION_ERROR, since INPUT_VALIDATION_ERROR counts as a caller strike in ExternalAgentTool.
   const validateInput = compileSchema(skill.input);
   if ("compileError" in validateInput) {
     return {
@@ -223,7 +223,7 @@ export async function executeSkill(
     };
   }
 
-  // 4. Run the callee — call_agent's prompt plus a structured-responder block carrying the output
+  // 4. Run the callee — external_agent's prompt plus a structured-responder block carrying the output
   // schema. Persisted as a real conversation in the CALLEE's workspace, so both ends can review it.
   const { loadAgentConfig } = await import("../buildTools");
   const config = loadAgentConfig(callee.id);

@@ -7,19 +7,19 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createLogger } from "../../infra/logger";
 import { checkFreeSpace, RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
-import type { StreamingExecFn, BackgroundExecFn, ExecConfig, OutputSinkFn } from "../interfaces";
+import type { StreamingExecFn, ExecConfig, OutputSinkFn, BackgroundScanFn } from "../interfaces";
 import { ExecOutput } from "./execOutput";
 import { egressBlockMessage, type EgressPolicy } from "./egressBlock";
 
 const schema = z.object({
-  command: z.string().describe("The bash command to execute"),
-  run_in_background: z
-    .boolean()
+  command: z.string().describe("The command."),
+  // Never part of the execution: the chat shows it in place of the command, and the command when it is missing.
+  description: z
+    .string()
     .optional()
     .describe(
-      "Set true to run the command in the background: it returns immediately and keeps running " +
-        "(you do NOT need a trailing '&'). Output is written to a log file whose path is " +
-        "returned; read it later with execute_command (e.g. tail -n 200 <path>). Stop it with stop_task.",
+      "A 5-10 word title of what the command does, in the user's language. " +
+        "The user sees it instead of the command, so don't restate the command.",
     ),
 });
 
@@ -29,6 +29,18 @@ const EGRESS_TAIL_LINES = 20;
 
 function stderrTail(output: ExecOutput): string {
   return output.stderrText().trimEnd().split("\n").slice(-EGRESS_TAIL_LINES).join("\n");
+}
+
+// Past this many processes the note gives a count rather than every command line.
+const MAX_LISTED_BACKGROUND = 10;
+
+function describeBackground(tasks: { command: string; pgids: number[] }[]): string {
+  if (!tasks.length) return "Nothing runs in the background now.";
+  const listed = tasks
+    .slice(0, MAX_LISTED_BACKGROUND)
+    .map((t) => `${t.command} (pgid${t.pgids.length > 1 ? "s" : ""} ${t.pgids.join(" ")})`);
+  const more = tasks.length > MAX_LISTED_BACKGROUND ? `; and ${tasks.length - MAX_LISTED_BACKGROUND} more` : "";
+  return `Running in the background now: ${listed.join("; ")}${more}.`;
 }
 
 // Maps known stderr signatures to actionable user guidance appended to the tool result.
@@ -51,22 +63,7 @@ function diagnoseStderr(stderr: string): string {
 
 export class ExecCommandTool extends StructuredTool<typeof schema> {
   name = "execute_command";
-  description = `Execute a bash shell command in the workspace directory.
-
-Covers all shell operations including:
-- File search:        find . -name "*.ts" (or fd)
-- Content search:     grep -rn "pattern" --include="*.ts" (exclude node_modules/.git/.next automatically)
-- File deletion:      rm filename
-- Git operations:     git status, git log --oneline, git diff
-- Running scripts:    node script.js, npm run build, python3 script.py
-- Package management: npm install, pnpm install, pip3 install <package>
-- JSON extraction:    jq '.key' file.json
-- Piping/chaining:    cmd1 | cmd2, cmd1 && cmd2
-
-Do NOT use for: reading file contents (use file_read), editing file contents (use file_edit), writing new file contents (use file_write).
-USE THIS for: renaming files (mv), moving files, deleting files (rm), creating symlinks, and any other shell file-system operation that doesn't involve reading or writing file content.
-Always use POSIX/bash syntax. Never use PowerShell syntax.
-You run as a NON-ROOT user, confined to the workspace. apt-get/sudo are NOT available here — to install system packages use the apt_install tool. npm/pip/nvm/pyenv work normally.`;
+  description = `Run a bash command in /workspace as \`dev\`. Returns stdout, stderr and the exit code. A command that stays silent or runs too long is killed: detach servers and long jobs, e.g. \`nohup <cmd> > <log> 2>&1 &\`.`;
   schema = schema;
   // Runner skips the WS tool_result_log broadcast for this tool — output already streams live.
   readonly suppressResultNotify = true;
@@ -75,19 +72,37 @@ You run as a NON-ROOT user, confined to the workspace. apt-get/sudo are NOT avai
 
   constructor(
     private readonly streamExec: StreamingExecFn,
-    private readonly backgroundExec: BackgroundExecFn,
     private readonly broadcast: (msg: string) => void,
     private readonly execConfig: ExecConfig,
     private readonly workspaceDir: string,
     private readonly openOutputSink: OutputSinkFn,
     /** Read at failure time, so the note reflects the settings now, not at run start. */
     private readonly egressPolicy?: () => EgressPolicy | undefined,
+    private readonly scanBackground?: BackgroundScanFn,
   ) {
     super();
   }
 
+  // What the agent last heard runs in the background during this run; one tool instance lives one run.
+  private toldBackground = describeBackground([]);
+
+  // A note only when the list changed since the agent last heard, so a server it launches or stops shows up
+  // in that very result. Appended at the end of history, so the prompt cache is untouched.
+  private async backgroundNote(): Promise<string> {
+    if (!this.scanBackground) return "";
+    const live = await this.scanBackground().catch((err) => {
+      this.log.warn({ err }, "background scan after a command failed");
+      return undefined;
+    });
+    if (!live) return "";
+    const now = describeBackground(live);
+    if (now === this.toldBackground) return "";
+    this.toldBackground = now;
+    return `[background] ${now}`;
+  }
+
   protected async _call(
-    { command, run_in_background }: z.infer<typeof schema>,
+    { command }: z.infer<typeof schema>,
     _runManager?: unknown,
     config?: RunnableConfig,
   ): Promise<string> {
@@ -101,22 +116,6 @@ You run as a NON-ROOT user, confined to the workspace. apt-get/sudo are NOT avai
       return "Error: workspace is out of free disk space. Free up space (e.g. delete unneeded files) before running more commands.";
     }
 
-    // Detached and fire-and-forget: the timeout and silence kills below must never reach a dev server.
-    if (run_in_background) {
-      try {
-        const { taskId, logFile } = await this.backgroundExec(command);
-        this.broadcast(
-          JSON.stringify({ type: "stdout", data: `\n[background] started task ${taskId} → ${logFile}\n` }),
-        );
-        return (
-          `Command running in background with task ID: ${taskId}\n` +
-          `Output is being written to: ${logFile}\n` +
-          `Read it with: execute_command "tail -n 200 ${logFile}". Stop it with stop_task.`
-        );
-      } catch (err) {
-        return `Error: failed to start background command\n${String(err)}`;
-      }
-    }
     // The user's escape and the timeout/silence guards share one AbortController, which makes streamExec
     // kill the in-container process group.
     const userSignal = config?.signal;
@@ -210,9 +209,11 @@ You run as a NON-ROOT user, confined to the workspace. apt-get/sudo are NOT avai
           this.broadcast(JSON.stringify({ type: "stderr", data: text }));
         },
       })
-        .then(({ code }) => {
+        .then(async ({ code }) => {
           if (settled) return;
           this.broadcast(JSON.stringify({ type: "exec_done", exitCode: code }));
+          const backgroundNote = await this.backgroundNote();
+          if (settled) return;
           // A leading Error line marks non-zero exits for the agent and the usage dashboard.
           const failed = typeof code === "number" && code !== 0;
           const errorLine = failed ? `Error: command exited with code ${code}` : "";
@@ -222,7 +223,7 @@ You run as a NON-ROOT user, confined to the workspace. apt-get/sudo are NOT avai
             ? [output.overflowNotice(), diagnoseStderr(output.stderrText())]
             : [output.stdoutText().trim(), diagnoseStderr(output.stderrText())];
           const egressNote = failed ? egressBlockMessage(this.egressPolicy?.(), stderrTail(output), command) : "";
-          const parts = [errorLine, ...body, egressNote].filter(Boolean);
+          const parts = [errorLine, ...body, egressNote, backgroundNote].filter(Boolean);
           finish(parts.join("\n") || "Command executed successfully with no output.");
         })
         .catch((err) => {

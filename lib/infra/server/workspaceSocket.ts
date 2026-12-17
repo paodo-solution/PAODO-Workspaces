@@ -18,7 +18,6 @@ export interface WorkspaceSocketDependencies {
     stop(workspaceId: string): void;
     markSelfWrite(workspaceDir: string, relPath: string): void;
   };
-  clearTodos(workspaceId: string): void;
   log: ReturnType<typeof createLogger>;
   /** How long a workspace may sit with no socket before its watcher stops; a reload reconnects sooner. */
   idleGraceMs?: number;
@@ -57,7 +56,6 @@ export function createWorkspaceSocketHandler(
       setTimeout(() => {
         if (connections.count(workspaceId) === 0) {
           watcher.stop(workspaceId);
-          deps.clearTodos(workspaceId);
         }
       }, idleGraceMs);
     };
