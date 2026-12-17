@@ -15,6 +15,7 @@ import {
   workspaceHomeSeededMarker,
 } from "./paths";
 import { deleteInternetAccessPolicy } from "./proxy/internetAccessPolicy";
+import { removeOwnedTree } from "./removeOwnedTree";
 import { removeWorkspace as removeWorkspaceCredentials } from "./security/credentialStore";
 import { deleteAllForWorkspace } from "./security/workspaceSecretStore";
 import { clearSchedule } from "./schedules/scheduleStore";
@@ -54,15 +55,15 @@ export function workspaceDeleteDeps(): WorkspaceDeleteDeps {
         stage("agent_permissions", ({ id }) =>
           rm(path.join(WORKSPACES_ROOT, ".agent-permissions", `${id}.json`), { force: true }),
         ),
-        // Hundreds of MB of installed runtimes. Grouped with the container removal above so nothing
-        // still holds them open; uid 1000 owns them, so only the workspace tree needs a root rm.
+        // Hundreds of MB of installed runtimes, removed after the container. uid 1000 owns them, so no root
+        // rm is needed: removeOwnedTree restores the write a tool such as Go took away.
         stage("agent_home", async ({ id }) => {
           // Receipt first: a stage failure keeps the workspace addressable, so the half-done state
           // must be a home with no receipt (re-seeds) rather than a receipt with no home (no tools).
           await rm(workspaceHomeSeededMarker(id), { force: true });
           await rm(workspaceAptRecipeFile(id), { force: true });
           await rm(workspaceAptDebsDir(id), { recursive: true, force: true });
-          await rm(workspaceHomeDir(id), { recursive: true, force: true });
+          await removeOwnedTree(workspaceHomeDir(id));
         }),
       ],
     ],
