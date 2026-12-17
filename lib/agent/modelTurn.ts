@@ -199,12 +199,13 @@ export async function* streamModelTurn(
   for await (const chunk of call.chunks) {
     if (timeToFirstTokenMs === null) timeToFirstTokenMs = Date.now() - startedAt;
     const { tokens, reasoning } = extractContentFromChunk(chunk, modelWithTools.provider, log);
+    // Reasoning first: a Mistral chunk can close its thinking and open its text, and the chat must see them in that order.
+    for (const content of reasoning) {
+      yield { type: "reasoning", content };
+    }
     for (const content of tokens) {
       fullText += content;
       yield { type: "token", content };
-    }
-    for (const content of reasoning) {
-      yield { type: "reasoning", content };
     }
     refusal ??= refusalFromChunk(chunk);
 
