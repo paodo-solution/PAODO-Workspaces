@@ -126,14 +126,14 @@ describe("describeToolCall summary", () => {
     expect(summary("drive_terminal", args)).toBe("a808ecd5 · python3 hello.py");
   });
 
-  // An unmapped tool, or a mapped one whose argument is absent, contributes no summary line rather
-  // than rendering "undefined" into a chat bubble.
   // A model can leak its own call syntax into the name field ("invoke name="); the row says so instead.
   it("labels a name no provider allows as an invalid tool call", () => {
     expect(describeToolCall("invoke name=", { action: "list" })).toEqual({ label: "Invalid tool call", summary: "" });
     expect(describeToolCall("some_new-tool").label).toBe("some new-tool");
   });
 
+  // An unmapped tool, or a mapped one whose argument is absent, contributes no summary line rather
+  // than rendering "undefined" into a chat bubble.
   it("returns an empty summary for unknown tools and missing arguments", () => {
     expect(summary("some_new_tool", { anything: 1 })).toBe("");
     expect(summary("file_read", {})).toBe("");
