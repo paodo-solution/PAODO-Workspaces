@@ -38,16 +38,15 @@ describe("describeToolCall summary", () => {
     expect(summary("http_get", { url: "https://example.com" })).toBe("https://example.com");
   });
 
-  // The model's title stands in for the command, which stays reachable on hover.
-  it("shows execute_command's description, with the command as its tooltip", () => {
+  // The model's title stands in for the command, which the terminal shows.
+  it("shows execute_command's description in place of the command", () => {
     expect(describeToolCall("execute_command", { command: "ls -la", description: "List the files" })).toEqual({
       label: "Running command",
       summary: "List the files",
-      tooltip: "ls -la",
     });
   });
 
-  it("falls back to the command, with no tooltip, for a call without a description", () => {
+  it("falls back to the command for a call without a description", () => {
     expect(describeToolCall("execute_command", { command: "ls -la", description: "  " })).toEqual({
       label: "Running command",
       summary: "ls -la",
@@ -88,12 +87,11 @@ describe("describeToolCall summary", () => {
     expect(summary("apt_install", { packages: "ffmpeg" })).toBe("");
   });
 
-  // next_step can run long, so it waits on hover rather than filling the row.
-  it("renders compact_context as its level, with next_step as the tooltip", () => {
+  // next_step can run long, so it stays off the row.
+  it("renders compact_context as its level only", () => {
     expect(describeToolCall("compact_context", { level: "medium", next_step: "Run the tests" })).toEqual({
       label: "compact_context - medium",
       summary: "",
-      tooltip: "Run the tests",
     });
     expect(describeToolCall("compact_context", {})).toEqual({ label: "compact_context", summary: "" });
   });

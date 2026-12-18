@@ -183,7 +183,7 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
                         className="w-full text-left px-2 py-1.5 rounded transition-colors hover:bg-bg-deep flex items-center gap-2"
                       >
                         <StatusDot status={tc.status} />
-                        <span className="flex flex-col min-w-0 flex-1" title={tc.tooltip}>
+                        <span className="flex flex-col min-w-0 flex-1">
                           <span className="text-xs font-mono text-primary">{tc.label}</span>
                           {tc.summary && <span className="text-2xs text-text-3 font-mono truncate">{tc.summary}</span>}
                         </span>

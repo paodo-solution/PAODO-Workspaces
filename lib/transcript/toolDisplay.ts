@@ -10,15 +10,12 @@ export type DriveNamer = (ref: string) => string;
 export interface ToolDisplay {
   label: string;
   summary: string;
-  /** Revealed on hover when the summary stands in for something longer, such as the command behind a title. */
-  tooltip?: string;
 }
 
 // One entry per tool: supporting a new one never touches describeToolCall (OCP).
 interface ToolPresenter {
   label?: string | ((args: Args) => string);
   summary?: (args: Args, driveName: DriveNamer) => string;
-  tooltip?: (args: Args) => string | undefined;
 }
 
 const text = (value: unknown): string => String(value ?? "");
@@ -45,11 +42,10 @@ const TOOLS: Record<string, ToolPresenter> = {
   file_read: { label: "Reading file", summary: (a) => text(a.file_path) },
   file_write: { label: "Writing file", summary: (a) => text(a.file_path) },
   file_edit: { label: "Editing file", summary: (a) => text(a.file_path) },
-  // The model's own title for the command when it wrote one (older calls have none), the command on hover.
+  // The model's own title for the command when it wrote one (older calls have none); the command is in the terminal.
   execute_command: {
     label: "Running command",
     summary: (a) => text(a.description).trim() || text(a.command),
-    tooltip: (a) => (text(a.description).trim() ? text(a.command) : undefined),
   },
   // explore can edit a writable drive, so its label claims neither reading nor writing.
   drive_terminal: {
@@ -77,10 +73,7 @@ const TOOLS: Record<string, ToolPresenter> = {
     label: named("apt_install", "install"),
     summary: (a) => (Array.isArray(a.packages) ? a.packages.map(text).join(", ") : ""),
   },
-  compact_context: {
-    label: (a) => named("compact_context", text(a.level)),
-    tooltip: (a) => text(a.next_step).trim() || undefined,
-  },
+  compact_context: { label: (a) => named("compact_context", text(a.level)) },
 };
 
 const sameRef: DriveNamer = (ref) => ref;
@@ -93,10 +86,8 @@ export function describeToolCall(name: string, args: Args = {}, driveName: Drive
   if (!TOOL_NAME.test(name)) return { label: "Invalid tool call", summary: "" };
   const tool = own(TOOLS, name);
   const label = typeof tool?.label === "function" ? tool.label(args) : tool?.label;
-  const tooltip = tool?.tooltip?.(args);
   return {
     label: label ?? name.replace(/_/g, " "),
     summary: tool?.summary?.(args, driveName) ?? "",
-    ...(tooltip ? { tooltip } : {}),
   };
 }
