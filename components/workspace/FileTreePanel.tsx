@@ -304,7 +304,7 @@ export default function FileTreePanel({
             className={`absolute inset-0 z-10 flex items-center justify-center pointer-events-none border-2 border-dashed ${uploadBusy ? "border-border bg-bg/80" : "border-primary bg-primary-tint/80"}`}
           >
             <div
-              className={`flex flex-col items-center gap-2 text-[13.5px] font-medium ${uploadBusy ? "text-text-3" : "text-primary"}`}
+              className={`flex flex-col items-center gap-2 text-[13.5px] font-medium ${uploadBusy ? "text-text-3" : "text-primary-ink"}`}
             >
               <UploadIcon />
               <span>{uploadBusy ? "Upload in progress — please wait" : "Drop files or folders to upload"}</span>
@@ -356,8 +356,8 @@ export default function FileTreePanel({
       )}
 
       {showResults && upload.summary && (
-        <div className="fixed inset-0 bg-[rgba(15,10,30,0.55)] flex items-center justify-center z-[1000]">
-          <div className="bg-white rounded-2xl shadow-[0_18px_40px_rgba(15,10,30,0.25)] p-[34px_38px] w-[min(880px,calc(100vw-48px))] border border-[rgba(15,10,30,0.08)]">
+        <div className="modal-backdrop">
+          <div className="modal-panel p-[34px_38px] w-[min(880px,calc(100vw-48px))]">
             <div className="font-semibold text-[19px] mb-3 text-text">Upload results</div>
             <p className="text-sm text-text-2 m-0 mb-2 leading-[1.5]">
               Uploaded {upload.summary.uploaded} of {upload.summary.uploaded + upload.summary.failed.length} file

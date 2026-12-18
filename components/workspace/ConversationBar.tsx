@@ -76,7 +76,7 @@ export default function ConversationBar({
       </button>
 
       {open && (
-        <div className="absolute left-2 top-[calc(100%-2px)] z-20 w-[min(320px,calc(100%-1rem))] max-h-[280px] overflow-auto rounded-lg border border-border bg-bg shadow-lg py-1">
+        <div className="absolute left-2 top-[calc(100%-2px)] z-20 w-[min(320px,calc(100%-1rem))] max-h-[280px] overflow-auto rounded-lg border border-border bg-bg-raised shadow-lg py-1">
           <button
             type="button"
             onClick={() => {

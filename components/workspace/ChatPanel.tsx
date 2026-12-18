@@ -113,7 +113,7 @@ const MessageRow = memo(function MessageRow({ m, live }: { m: Message; live: boo
           <span className="min-w-0 [overflow-wrap:anywhere]">
             <b>{m.toolLabel ?? m.toolName}</b>
             {/* The description is what the user reads, so it stands out from the label in the deep brand purple. */}
-            {m.toolSummary && <span className="text-primary"> {m.toolSummary}</span>}
+            {m.toolSummary && <span className="text-primary-ink"> {m.toolSummary}</span>}
           </span>
         </div>
         {/* Same 8-char id the callee's conversation switcher shows, so the link matches. */}
@@ -122,7 +122,7 @@ const MessageRow = memo(function MessageRow({ m, live }: { m: Message; live: boo
             href={`/workspace/${m.calleeWorkspaceId}?conversation=${m.calleeConversationId}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-[12px] leading-[1.4] text-primary hover:underline pl-5 pr-0.5 self-start"
+            className="font-mono text-[12px] leading-[1.4] text-primary-ink hover:underline pl-5 pr-0.5 self-start"
           >
             ↳ View conversation {m.calleeConversationId.slice(0, 8)}
             {m.calleeWorkspaceName ? ` with agent ${m.calleeWorkspaceName}` : ""} ↗
@@ -448,7 +448,7 @@ export default function ChatPanel({
         />
         {streaming ? (
           <button
-            className="w-9 h-9 rounded-lg border-0 bg-danger text-white inline-flex items-center justify-center cursor-pointer transition-[background,opacity] duration-[140ms] flex-none hover:opacity-90"
+            className="w-9 h-9 rounded-lg border-0 bg-danger-fill text-white inline-flex items-center justify-center cursor-pointer transition-[background,opacity] duration-[140ms] flex-none hover:opacity-90"
             onClick={() => stop()}
             title="Stop (Esc)"
           >

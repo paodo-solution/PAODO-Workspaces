@@ -131,7 +131,7 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
       ) : selected && selTool ? (
         // ── tool mode ───────────────────────────────────────────────────────────────
         <div className="flex-1 overflow-auto px-5 py-4 flex flex-col gap-4">
-          <button onClick={() => setSelected(null)} className="text-xs text-primary self-start hover:underline">
+          <button onClick={() => setSelected(null)} className="text-xs text-primary-ink self-start hover:underline">
             ← back to session
           </button>
           {selReasoning && (
@@ -184,7 +184,7 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
                       >
                         <StatusDot status={tc.status} />
                         <span className="flex flex-col min-w-0 flex-1">
-                          <span className="text-xs font-mono text-primary">{tc.label}</span>
+                          <span className="text-xs font-mono text-primary-ink">{tc.label}</span>
                           {tc.summary && <span className="text-2xs text-text-3 font-mono truncate">{tc.summary}</span>}
                         </span>
                         {/* Same static dim-chevron affordance as the session rows. */}
@@ -408,7 +408,7 @@ export default function DashboardPage() {
                         <a
                           href={`/workspace/${s.workspaceId}?conversation=${s.conversationId}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-primary hover:underline"
+                          className="text-primary-ink hover:underline"
                           title="Open this conversation"
                         >
                           {s.conversationId.slice(0, 8)} ↗

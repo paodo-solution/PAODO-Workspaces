@@ -88,7 +88,7 @@ const ChevIcon = () => (
 const Checkbox = ({ state, onClick }: { state: CheckState; onClick: (event: MouseEvent) => void }) => (
   <span
     className={`w-[14px] h-[14px] rounded-[3px] inline-flex items-center justify-center flex-shrink-0 transition-[border-color,background] duration-[120ms] border-[1.4px] cursor-pointer
-      ${state === "all" ? "bg-select border-select text-white" : "bg-white border-border hover:border-select"}`}
+      ${state === "all" ? "bg-select-fill border-select-fill text-white" : "bg-bg border-border hover:border-select"}`}
     onClick={onClick}
     role="checkbox"
     aria-checked={state === "all" ? "true" : state === "some" ? "mixed" : "false"}
@@ -175,7 +175,7 @@ export function FileTreeList({
           return (
             <div key={node.path} className={isDropTarget ? "bg-primary-tint" : ""}>
               <button
-                className={`flex items-center w-full border-0 border-l-[3px] bg-transparent py-[5px] pl-2 pr-2 text-[13.5px] text-text cursor-pointer text-left transition-[background,border-color,color,opacity] duration-[120ms] hover:bg-black/[.04]
+                className={`flex items-center w-full border-0 border-l-[3px] bg-transparent py-[5px] pl-2 pr-2 text-[13.5px] text-text cursor-pointer text-left transition-[background,border-color,color,opacity] duration-[120ms] hover:bg-hover
                   ${isDropTarget ? "bg-primary-tint border-l-primary" : "border-l-transparent"}
                   ${checkState !== "none" ? "bg-select-tint" : ""}
                   ${move.movingPaths.has(node.path) ? "opacity-50" : ""}`}
@@ -267,8 +267,8 @@ export function FileTreeList({
             className={`flex items-center w-full border-0 border-l-[3px] bg-transparent py-[5px] pl-2 pr-2 text-[13.5px] cursor-pointer text-left transition-[background,border-color,color] duration-[120ms]
               ${
                 isActive
-                  ? "bg-primary-tint border-l-primary text-primary"
-                  : `border-l-transparent text-text hover:bg-black/[.04] ${isSelected ? "bg-select-tint" : ""}`
+                  ? "bg-primary-tint border-l-primary text-primary-ink"
+                  : `border-l-transparent text-text hover:bg-hover ${isSelected ? "bg-select-tint" : ""}`
               }
               ${move.movingPaths.has(node.path) ? "opacity-50" : ""}`}
             onClick={(event) => {
@@ -297,7 +297,7 @@ export function FileTreeList({
               className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden"
               style={{ marginLeft: 6 + depth * 14 + 14 }}
             >
-              <span className={`inline-flex flex-shrink-0 ${isActive ? "text-primary" : "text-text-2"}`}>
+              <span className={`inline-flex flex-shrink-0 ${isActive ? "text-primary-ink" : "text-text-2"}`}>
                 <FileIcon />
               </span>
               <span className="flex-1 whitespace-nowrap overflow-hidden text-ellipsis">{node.name}</span>

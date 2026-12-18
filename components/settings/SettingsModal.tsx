@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LoadingState } from "@/components/shared/LoadingState";
+import AppearanceSection from "./AppearanceSection";
 import CliAccessSection from "./CliAccessSection";
 import DiskUsageSection from "./DiskUsageSection";
 import ProviderKeysSection from "./ProviderKeysSection";
@@ -31,13 +32,13 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[8vh]"
+      className="modal-backdrop items-start pt-[8vh]"
       onMouseDown={(event) => {
         if (event.currentTarget === event.target) close();
       }}
     >
       <div
-        className="max-h-[84vh] w-full max-w-[640px] overflow-y-auto rounded-card border border-border bg-white p-6 shadow-md"
+        className="modal-panel max-h-[84vh] w-full max-w-[640px] overflow-y-auto p-6"
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
@@ -78,6 +79,8 @@ function SettingsBody() {
         <VscodeAccessSection open onReady={markReady} />
         <div className="border-t border-border" />
         <DiskUsageSection open onReady={markReady} />
+        <div className="border-t border-border" />
+        <AppearanceSection />
       </div>
     </>
   );

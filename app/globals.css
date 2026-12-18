@@ -4,8 +4,13 @@
   --color-bg: #ffffff;
   --color-bg-tint: #f5f5f7;
   --color-bg-deep: #ececef;
+  --color-bg-raised: #ffffff;
+  --color-backdrop: rgba(15, 10, 30, 0.55);
+  /* An overlay, so a hovered row shows on any background; follows the theme through --color-text. */
+  --color-hover: color-mix(in srgb, var(--color-text) 4%, transparent);
   --color-primary: #3b1f6e;
   --color-primary-2: #6d4ab5;
+  --color-primary-ink: #3b1f6e;
   --color-primary-soft: #ede6fa;
   --color-primary-tint: #f3eefb;
   --color-text: #1a1a1a;
@@ -15,19 +20,29 @@
   --color-border-soft: #ececec;
   --color-danger: #c0392b;
   --color-danger-soft: #fbeae7;
+  /* A solid fill behind white content, such as the Stop button: deep enough for white in both themes. */
+  --color-danger-fill: #a93226;
+  --color-tokens-in: #075985;
+  --color-tokens-out: #9a3412;
   --color-select: #1f8a5b;
   --color-select-tint: rgba(31, 138, 91, 0.1);
   --color-select-soft: rgba(31, 138, 91, 0.18);
+  /* Like --color-danger-fill: the ticked checkbox's fill, deep enough for its white tick in both themes. */
+  --color-select-fill: #1a7049;
   --color-console-bg: #1e1e1e;
   --color-console-fg: #e6e6e6;
   --color-console-call: #c9a8ff;
   --color-console-res: #9aa0a6;
   --color-console-err: #ff6b5b;
+  --color-console-ok: #4caf73;
+  --color-console-bar: #181818;
+  --color-console-line: #2a2a2a;
 
   --radius-card: 8px;
   --radius-ctrl: 6px;
   --shadow-sm: 0 1px 2px rgba(15, 10, 30, 0.06), 0 1px 3px rgba(15, 10, 30, 0.04);
   --shadow-md: 0 4px 12px rgba(15, 10, 30, 0.08), 0 1px 3px rgba(15, 10, 30, 0.04);
+  --shadow-modal: 0 18px 50px rgba(15, 10, 30, 0.28);
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -39,6 +54,61 @@
      to the arbitraries they replace. */
   --text-2xs: 11px;
   --text-ms: 13px;
+}
+
+:root {
+  --syn-keyword: #d73a49;
+  --syn-string: #032f62;
+  --syn-escape: #22863a;
+  --syn-comment: #6a737d;
+  --syn-number: #005cc5;
+  --syn-func: #6f42c1;
+  --syn-type: #e36209;
+  --syn-plain: #24292e;
+  --syn-invalid: #cb2431;
+}
+
+/* Dark theme: same tokens, overridden when <html data-theme="dark"> (set from Settings, see lib/client/theme.ts). */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #17161c;
+  --color-bg-tint: #201f27;
+  --color-bg-deep: #2c2a35;
+  --color-bg-raised: #292831;
+  --color-backdrop: rgba(0, 0, 0, 0.72);
+  --color-primary: #6d4ab5;
+  --color-primary-2: #8a6cd0;
+  --color-primary-ink: #b496ee;
+  --color-primary-soft: #33284f;
+  --color-primary-tint: #241e36;
+  --color-text: #e9e7ef;
+  --color-text-2: #a9a6b4;
+  --color-text-3: #817e8c;
+  --color-border: #383541;
+  --color-border-soft: #2b2933;
+  --color-danger: #ff7a6b;
+  --color-danger-soft: #3b201d;
+  --color-tokens-in: #7dd3fc;
+  --color-tokens-out: #fdba74;
+  --color-select: #3fbf86;
+  --color-select-tint: rgba(63, 191, 134, 0.12);
+  --color-select-soft: rgba(63, 191, 134, 0.22);
+  --color-console-bg: #101014;
+  --color-console-bar: #0b0b0e;
+  --color-console-line: #22212a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-modal: 0 18px 50px rgba(0, 0, 0, 0.6);
+
+  --syn-keyword: #ff7b72;
+  --syn-string: #a5d6ff;
+  --syn-escape: #7ee787;
+  --syn-comment: #8b949e;
+  --syn-number: #79c0ff;
+  --syn-func: #d2a8ff;
+  --syn-type: #ffa657;
+  --syn-plain: #e6edf3;
+  --syn-invalid: #ff7b72;
 }
 
 @layer base {
@@ -70,7 +140,7 @@
 @layer components {
   .btn {
     /* use flex (not inline-flex) and allow shrinking/expansion inside flex containers */
-    @apply flex items-center justify-center gap-1.5 h-8 px-[14px] border bg-white font-medium text-sm cursor-pointer;
+    @apply flex items-center justify-center gap-1.5 h-8 px-[14px] border bg-bg font-medium text-sm cursor-pointer;
     min-width: 0;
     border-radius: var(--radius-ctrl);
     border-color: var(--color-border);
@@ -111,11 +181,11 @@
     background: transparent;
     &:hover {
       background: var(--color-bg-tint);
-      color: var(--color-primary);
+      color: var(--color-primary-ink);
     }
   }
   .btn-danger {
-    background: #fff;
+    background: var(--color-bg);
     border-color: var(--color-border);
     color: var(--color-danger);
     &:hover {
@@ -141,14 +211,14 @@
     color: var(--color-text-2);
     font-size: 13px;
     &:hover {
-      color: var(--color-primary);
+      color: var(--color-primary-ink);
       text-decoration: underline;
     }
   }
 
   .input,
   .textarea {
-    @apply w-full border bg-white outline-none;
+    @apply w-full border bg-bg outline-none;
     border-radius: var(--radius-ctrl);
     border-color: var(--color-border);
     padding: 8px 10px;
@@ -178,8 +248,17 @@
     color: var(--color-text-2);
     &:hover {
       background: var(--color-bg-tint);
-      color: var(--color-primary);
+      color: var(--color-primary-ink);
     }
+  }
+
+  /* Every dialog's dimmed backdrop and panel; each modal adds only its size, padding and layout. */
+  .modal-backdrop {
+    @apply fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-backdrop;
+  }
+  .modal-panel {
+    @apply bg-bg-raised border border-border rounded-2xl;
+    box-shadow: var(--shadow-modal);
   }
 }
 
@@ -296,19 +375,19 @@
   flex-shrink: 0;
   &.is-running {
     background: var(--color-primary);
-    box-shadow: 0 0 0 0 rgba(59, 31, 110, 0.5);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 50%, transparent);
     animation: pulse 1.4s infinite;
   }
 }
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(59, 31, 110, 0.5);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 50%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 8px rgba(59, 31, 110, 0);
+    box-shadow: 0 0 0 8px transparent;
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(59, 31, 110, 0);
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -394,7 +473,7 @@
     vertical-align: top;
   }
   & tr:nth-child(even) td {
-    background: rgba(0, 0, 0, 0.02);
+    background: color-mix(in srgb, var(--color-text) 2%, transparent);
   }
   & strong {
     font-weight: 600;
@@ -632,7 +711,7 @@
   }
   & code {
     font-family: var(--font-mono);
-    background: rgba(0, 0, 0, 0.05);
+    background: var(--color-bg-deep);
     padding: 2px 4px;
     border-radius: 4px;
   }
@@ -661,7 +740,7 @@
   width: 8px !important;
   height: 8px !important;
   background: var(--color-text-3) !important;
-  border: 2px solid #fff !important;
+  border: 2px solid var(--color-bg) !important;
   transition:
     background-color 0.12s,
     border-color 0.12s;
@@ -679,13 +758,20 @@
   border: 0 !important;
   border-bottom: 1px solid var(--color-border) !important;
   color: var(--color-text-2) !important;
-  background: #fff !important;
+  background: var(--color-bg) !important;
   &:last-child {
     border-bottom: 0 !important;
   }
   &:hover {
     background: var(--color-bg-tint) !important;
-    color: var(--color-primary) !important;
+    color: var(--color-primary-ink) !important;
+  }
+}
+/* Kept visible (React Flow asks it of unpaid use), only restyled to sit quietly on either theme. */
+.react-flow__attribution {
+  background: transparent !important;
+  & a {
+    color: var(--color-text-3) !important;
   }
 }
 .react-flow__edge-path {

@@ -51,7 +51,7 @@ export default function McpBlock({ wsId }: { wsId: string }) {
           <p className="m-0 text-xs text-text-3">This workspace declares no skills yet.</p>
         ) : (
           skills.map((s) => (
-            <div key={s.id} className="flex flex-col min-w-0 bg-white border border-border rounded-ctrl px-3 py-2.5">
+            <div key={s.id} className="flex flex-col min-w-0 bg-bg border border-border rounded-ctrl px-3 py-2.5">
               <code className="font-mono text-[12px] font-medium leading-[1.35] text-text break-all">{s.id}</code>
               {s.description && <span className="mt-1 text-xs leading-[1.5] text-text-2">{s.description}</span>}
             </div>

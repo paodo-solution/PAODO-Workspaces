@@ -154,7 +154,7 @@ export default function HomePage() {
         right={
           <div className="flex items-center gap-1">
             <button
-              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary"
+              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary-ink"
               onClick={() => router.push("/dashboard")}
               title="Usage Dashboard"
             >
@@ -166,7 +166,7 @@ export default function HomePage() {
               Dashboard
             </button>
             <button
-              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary"
+              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary-ink"
               onClick={() => router.push("/graph")}
               title="Agent Graph"
             >
@@ -233,7 +233,7 @@ export default function HomePage() {
 
           {showCreateForm && (
             <div
-              className="flex-none bg-white border border-border rounded-card p-2.5 flex flex-col gap-2 shadow-sm"
+              className="flex-none bg-bg border border-border rounded-card p-2.5 flex flex-col gap-2 shadow-sm"
               onClick={(e) => e.stopPropagation()}
             >
               <input
@@ -312,8 +312,8 @@ export default function HomePage() {
                 className={`flex-none flex items-center justify-between min-h-[34px] px-2.5 py-[7px] border-0 border-l-[3px] bg-transparent rounded-[4px] cursor-pointer text-left text-sm w-full transition-[background,border-color,color] duration-[120ms] overflow-hidden
                   ${
                     w.id === selectedId
-                      ? "bg-primary-tint border-l-primary text-primary font-medium"
-                      : "border-l-transparent text-text hover:bg-black/[.04]"
+                      ? "bg-primary-tint border-l-primary text-primary-ink font-medium"
+                      : "border-l-transparent text-text hover:bg-hover"
                   }`}
                 onClick={() => handleSelect(w.id)}
               >

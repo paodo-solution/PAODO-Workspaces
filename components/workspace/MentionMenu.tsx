@@ -41,7 +41,7 @@ export default function MentionMenu({
   return (
     <div
       role="listbox"
-      className="absolute left-3.5 bottom-[calc(100%+4px)] z-30 w-[min(420px,calc(100%-1.75rem))] max-h-[268px] overflow-auto rounded-lg border border-border bg-bg shadow-lg py-1"
+      className="absolute left-3.5 bottom-[calc(100%+4px)] z-30 w-[min(420px,calc(100%-1.75rem))] max-h-[268px] overflow-auto rounded-lg border border-border bg-bg-raised shadow-lg py-1"
     >
       {items.map((node, i) => {
         const isDir = node.type === "directory";

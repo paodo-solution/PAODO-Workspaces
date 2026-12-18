@@ -42,10 +42,9 @@ export default function ConsolePanel({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="flex flex-col bg-console-bg min-h-0 overflow-hidden flex-1">
-      <div className="flex items-center gap-2 px-4 min-h-[44px] box-border bg-[#181818] text-[#d0d0d0] text-ms border-t border-[#2a2a2a] flex-shrink-0">
+      <div className="flex items-center gap-2 px-4 min-h-[44px] box-border bg-console-bar text-console-fg text-ms border-t border-console-line flex-shrink-0">
         <span
-          className="w-[7px] h-[7px] rounded-full inline-block"
-          style={{ background: connected ? "#4caf73" : "#e05252" }}
+          className={`w-[7px] h-[7px] rounded-full inline-block ${connected ? "bg-console-ok" : "bg-console-err"}`}
         />
         <span className="font-medium tracking-[.02em]">Console</span>
       </div>
@@ -54,7 +53,7 @@ export default function ConsolePanel({ workspaceId }: { workspaceId: string }) {
         onScroll={onScroll}
         className="flex-1 overflow-auto px-4 pt-2 pb-3 font-mono text-[12.5px] leading-[1.6] text-console-fg"
       >
-        {lines.length === 0 && <div className="text-[#888] italic">Agent output will stream here.</div>}
+        {lines.length === 0 && <div className="text-console-res italic">Agent output will stream here.</div>}
         {lines.map((line, i) => (
           <div key={i} className={lineClass(line.type)}>
             {line.text}
