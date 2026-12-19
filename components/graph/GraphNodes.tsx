@@ -1,5 +1,6 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { WORKSPACE_BOTTOM_HANDLE, WORKSPACE_TOP_HANDLE } from "./handles";
+import { useIsWorkspaceRunning } from "./runningWorkspaces";
 import { nodeData } from "./types";
 
 // The two node types the canvas renders, both pure presentation over the `data` React Flow hands
@@ -27,7 +28,7 @@ function NodeCard({
   return (
     <div
       title={title}
-      className={`bg-bg-raised border rounded-card p-[12px_14px_16px] w-[280px] shadow-sm transition-[border-color,box-shadow] duration-[140ms] hover:border-primary-2 ${selected ? "border-primary shadow-[0_0_0_2px_var(--color-primary-soft),var(--shadow-sm)]" : "border-border"} ${dragging ? "opacity-50" : ""} ${className}`}
+      className={`relative bg-bg-raised border rounded-card p-[12px_14px_16px] w-[280px] shadow-sm transition-[border-color,box-shadow] duration-[140ms] hover:border-primary-2 ${selected ? "border-primary shadow-[0_0_0_2px_var(--color-primary-soft),var(--shadow-sm)]" : "border-border"} ${dragging ? "opacity-50" : ""} ${className}`}
     >
       {children}
       <div className="flex gap-3 items-center">
@@ -49,9 +50,20 @@ function cardProps({ data, selected, dragging }: NodeProps) {
   return { label, description, selected, dragging };
 }
 
+// Same violet as the conversation switcher's running dot; the ping only animates transform and opacity.
+const RunningDot = () => (
+  <span className="absolute top-2.5 right-2.5 flex h-[7px] w-[7px]" title="Agent running">
+    <span className="absolute inset-0 rounded-full bg-primary-2 opacity-60 animate-ping [animation-duration:1.8s] motion-reduce:hidden" />
+    <span className="relative h-full w-full rounded-full bg-primary-2" />
+    <span className="sr-only">Agent running</span>
+  </span>
+);
+
 export function WorkspaceNode(props: NodeProps) {
+  const running = useIsWorkspaceRunning(props.id);
   return (
     <NodeCard {...cardProps(props)} icon={<AgentIcon />} title="Open workspace" className="cursor-pointer">
+      {running && <RunningDot />}
       <Handle
         id={WORKSPACE_TOP_HANDLE}
         type="target"

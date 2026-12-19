@@ -12,6 +12,7 @@ import UnsavedChangesModal from "./UnsavedChangesModal";
 import { isDriveNode } from "./types";
 import { useGraphDocument } from "./useGraphDocument";
 import { useNavigationGuard } from "./useNavigationGuard";
+import { useRunningWorkspaces } from "./useRunningWorkspaces";
 
 export default function GraphEditor() {
   const [error, showError] = useTransientMessage(3000);
@@ -36,6 +37,7 @@ export default function GraphEditor() {
     save,
   } = useGraphDocument({ showError });
   const { guardedNavigate, isPrompting, leave, dismiss } = useNavigationGuard(isDirty);
+  const runningWorkspaceIds = useRunningWorkspaces();
 
   const onNodeDoubleClick = useCallback(
     (_: React.MouseEvent, node: Node) => {
@@ -73,6 +75,7 @@ export default function GraphEditor() {
             onNodeDragStart={onNodeDragStart}
             onNodeDragStop={onNodeDragStop}
             onNodeDoubleClick={onNodeDoubleClick}
+            runningWorkspaceIds={runningWorkspaceIds}
           />
         )}
         {!ready && (
