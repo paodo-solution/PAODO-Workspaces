@@ -11,7 +11,6 @@ import EnvVarsBlock from "@/components/home/EnvVarsBlock";
 import McpBlock from "@/components/home/McpBlock";
 import InternetAccessBlock from "@/components/home/InternetAccessBlock";
 import ConfirmDeleteModal from "@/components/home/ConfirmDeleteModal";
-import SettingsModal from "@/components/settings/SettingsModal";
 import TopBar from "@/components/layout/TopBar";
 import { AsyncState } from "@/components/shared/AsyncState";
 import { Spinner } from "@/components/shared/Spinner";
@@ -77,7 +76,6 @@ export default function HomePage() {
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
   // Bumped when Settings closes to re-read the model catalog: provider keys edited there drive ModelBlock's
   // "cannot run" warning, which is only visible once the modal is shut.
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -134,6 +132,7 @@ export default function HomePage() {
   return (
     <div className="flex flex-col h-screen">
       <TopBar
+        onSettingsClose={() => setCatalogVersion((version) => version + 1)}
         left={
           <div className="flex items-center gap-2">
             <div className="w-[34px] h-[34px] rounded-[10px] overflow-hidden flex-shrink-0 inline-flex items-center justify-center bg-gradient-to-br from-primary to-primary-2">
@@ -195,30 +194,8 @@ export default function HomePage() {
               </svg>
               Graph
             </button>
-            <button className="iconbtn" onClick={() => setShowSettings(true)} title="Settings" aria-label="Settings">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12 15.25A3.25 3.25 0 1 0 12 8.75a3.25 3.25 0 0 0 0 6.5Z"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                />
-                <path
-                  d="M19.4 13.5a7.8 7.8 0 0 0 0-3l2-1.55-2-3.46-2.47 1a8.2 8.2 0 0 0-2.6-1.5L14 2.35h-4l-.34 2.64a8.2 8.2 0 0 0-2.6 1.5l-2.46-1-2 3.46 2 1.55a7.8 7.8 0 0 0 0 3l-2 1.55 2 3.46 2.47-1a8.2 8.2 0 0 0 2.6 1.5l.33 2.64h4l.34-2.64a8.2 8.2 0 0 0 2.6-1.5l2.46 1 2-3.46-2-1.55Z"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
           </div>
         }
-      />
-      <SettingsModal
-        open={showSettings}
-        onClose={() => {
-          setShowSettings(false);
-          setCatalogVersion((version) => version + 1);
-        }}
       />
 
       <div className="flex flex-1 min-h-0 bg-bg">
