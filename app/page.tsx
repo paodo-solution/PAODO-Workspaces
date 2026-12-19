@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import PaodoLogo from "@/components/shared/PaodoLogo";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import DescriptionBlock from "@/components/home/DescriptionBlock";
@@ -136,14 +136,7 @@ export default function HomePage() {
         left={
           <div className="flex items-center gap-2">
             <div className="w-[34px] h-[34px] rounded-[10px] overflow-hidden flex-shrink-0 inline-flex items-center justify-center bg-gradient-to-br from-primary to-primary-2">
-              <Image
-                src="/paodo-logo.svg"
-                alt="Paodo logo"
-                width={34}
-                height={34}
-                className="block w-full h-full object-cover"
-                unoptimized
-              />
+              <PaodoLogo className="block w-full h-full pointer-events-none" />
             </div>
             <span className="font-semibold tracking-[-0.01em] text-lg leading-none inline-flex items-center">
               PAODO Workspace agents
