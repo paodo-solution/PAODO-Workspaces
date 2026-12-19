@@ -1,5 +1,5 @@
-// In-process "something changed" signals for clients that follow the whole app (the VS Code extension),
-// on `global` like wsHub.ts so hot reloads keep one hub. Payloads are ids only: clients refetch.
+// In-process "something changed" signals, streamed to clients by eventStream.ts; on `global` like wsHub.ts
+// so hot reloads keep one hub. Payloads are ids only: clients refetch.
 import { createLogger } from "../logger";
 
 export type AppEvent =
