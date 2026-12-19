@@ -20,7 +20,6 @@ export default function AppearanceSection() {
         <span className="text-sm font-semibold">Dark mode</span>
         <Switch checked={dark} onChange={toggle} ariaLabel="Dark mode" />
       </div>
-      <p className="mb-0 mt-1 text-xs text-text-3">Saved in this browser only.</p>
     </section>
   );
 }

@@ -76,9 +76,9 @@ function SettingsBody() {
         <div className="border-t border-border" />
         <CliAccessSection open onReady={markReady} />
         <div className="border-t border-border" />
-        <VscodeAccessSection open onReady={markReady} />
-        <div className="border-t border-border" />
         <DiskUsageSection open onReady={markReady} />
+        <div className="border-t border-border" />
+        <VscodeAccessSection open onReady={markReady} />
         <div className="border-t border-border" />
         <AppearanceSection />
       </div>
