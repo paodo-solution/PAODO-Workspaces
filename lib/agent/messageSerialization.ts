@@ -105,14 +105,13 @@ export function messagesToTranscript(
           if (text.trim()) out.push({ role: "assistant", content: text, thinking: true });
           for (const tc of toolCalls) {
             const args = (tc.args ?? {}) as Record<string, unknown>;
-            const { label, summary, tooltip } = describeToolCall(tc.name, args, options.driveName);
+            const { label, summary } = describeToolCall(tc.name, args, options.driveName);
             const idx =
               out.push({
                 role: "tool_start",
                 toolName: tc.name,
                 toolLabel: label,
                 toolSummary: summary,
-                ...(tooltip ? { toolTooltip: tooltip } : {}),
                 toolDone: true,
                 ...(options.toolDetail ? { toolInput: args } : {}),
               }) - 1;

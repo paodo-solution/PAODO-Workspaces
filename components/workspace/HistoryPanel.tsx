@@ -127,14 +127,14 @@ function WorkspaceHistory({ workspaceId, refreshKey, onRestored }: Props) {
           if (!open) setError(null);
           setOpen((v) => !v);
         }}
-        className={`btn btn-ghost btn-sm ${open ? "bg-black/[.06]" : ""}`}
+        className={`btn btn-ghost btn-sm ${open ? "bg-hover" : ""}`}
       >
         {showReloadSpinner ? <Spinner /> : <ClockIcon />}
         <span>History</span>
       </button>
 
       {open && (
-        <div className="absolute right-0 top-[calc(100%+6px)] z-50 w-[200px] max-h-[280px] flex flex-col rounded-[10px] border border-border bg-bg shadow-lg overflow-hidden">
+        <div className="absolute right-0 top-[calc(100%+6px)] z-50 w-[200px] max-h-[280px] flex flex-col rounded-[10px] border border-border bg-bg-raised shadow-lg overflow-hidden">
           {history.error && (
             <button
               className="text-xs text-danger px-3 py-2 border-b border-border"
@@ -162,10 +162,10 @@ function WorkspaceHistory({ workspaceId, refreshKey, onRestored }: Props) {
                     onClick={() => restore(c.sha)}
                     disabled={restoring !== null}
                     className={`flex items-center gap-2 w-full text-left px-2.5 py-2 text-[12.5px] border-b border-border last:border-b-0 disabled:opacity-50 ${
-                      c.current ? "bg-primary/10" : "hover:bg-black/[.03]"
+                      c.current ? "bg-primary-tint" : "hover:bg-hover"
                     }`}
                   >
-                    <code className={c.current ? "text-primary" : "text-text-2"}>{c.sha.slice(0, 7)}</code>
+                    <code className={c.current ? "text-primary-ink" : "text-text-2"}>{c.sha.slice(0, 7)}</code>
                     {isRestoring ? (
                       <Spinner />
                     ) : (

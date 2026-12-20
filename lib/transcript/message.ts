@@ -11,7 +11,6 @@ export interface Message {
   // Set with toolSummary from the call's arguments, since some labels depend on them (drive_terminal's mode).
   toolLabel?: string;
   toolSummary?: string;
-  toolTooltip?: string;
   toolDone?: boolean;
   /** Set when the call's result is an error, by the same rule the usage dashboard applies. */
   toolFailed?: boolean;

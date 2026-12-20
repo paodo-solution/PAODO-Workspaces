@@ -63,7 +63,7 @@ export function FloatingConnectionLine({
   return (
     <g>
       <path className="react-flow__connection-path" d={path} />
-      <circle cx={toX} cy={toY} r={3} stroke="var(--color-primary)" strokeWidth={1.5} fill="#fff" />
+      <circle cx={toX} cy={toY} r={3} stroke="var(--color-primary)" strokeWidth={1.5} fill="var(--color-bg)" />
     </g>
   );
 }

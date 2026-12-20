@@ -38,13 +38,13 @@ export default function ConfirmModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-[rgba(15,10,30,0.55)] backdrop-blur-[2px] flex items-center justify-center z-[1000] p-4"
+      className="modal-backdrop backdrop-blur-[2px]"
       onMouseDown={(event) => {
         if (event.currentTarget === event.target && !busy) onCancel();
       }}
     >
       <div
-        className="bg-white rounded-2xl shadow-[0_18px_50px_rgba(15,10,30,0.28)] p-7 w-[min(420px,calc(100vw-32px))] border border-[rgba(15,10,30,0.08)]"
+        className="modal-panel p-7 w-[min(420px,calc(100vw-32px))]"
         role="dialog"
         aria-modal="true"
         aria-label={title}

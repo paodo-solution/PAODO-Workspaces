@@ -81,7 +81,6 @@ function appendToolStart(messages: Message[], event: ChatToolStartEvent): Messag
     ...(event.id ? { toolCallId: event.id } : {}),
     toolLabel: event.label,
     toolSummary: event.summary,
-    ...(event.tooltip ? { toolTooltip: event.tooltip } : {}),
     toolDone: false,
   };
   if (last?.role === "assistant" && !last.thinking) {

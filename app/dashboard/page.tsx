@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import PaodoLogo from "@/components/shared/PaodoLogo";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import TopBar from "@/components/layout/TopBar";
@@ -131,7 +131,7 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
       ) : selected && selTool ? (
         // ── tool mode ───────────────────────────────────────────────────────────────
         <div className="flex-1 overflow-auto px-5 py-4 flex flex-col gap-4">
-          <button onClick={() => setSelected(null)} className="text-xs text-primary self-start hover:underline">
+          <button onClick={() => setSelected(null)} className="text-xs text-primary-ink self-start hover:underline">
             ← back to session
           </button>
           {selReasoning && (
@@ -183,8 +183,8 @@ function DetailDrawer({ session, onClose, width }: { session: LightSession; onCl
                         className="w-full text-left px-2 py-1.5 rounded transition-colors hover:bg-bg-deep flex items-center gap-2"
                       >
                         <StatusDot status={tc.status} />
-                        <span className="flex flex-col min-w-0 flex-1" title={tc.tooltip}>
-                          <span className="text-xs font-mono text-primary">{tc.label}</span>
+                        <span className="flex flex-col min-w-0 flex-1">
+                          <span className="text-xs font-mono text-primary-ink">{tc.label}</span>
                           {tc.summary && <span className="text-2xs text-text-3 font-mono truncate">{tc.summary}</span>}
                         </span>
                         {/* Same static dim-chevron affordance as the session rows. */}
@@ -320,15 +320,7 @@ export default function DashboardPage() {
               title="Back to workspaces"
               className="w-[34px] h-[34px] rounded-[10px] overflow-hidden flex-shrink-0 inline-flex items-center justify-center bg-gradient-to-br from-primary to-primary-2 border-0 p-0 cursor-pointer"
             >
-              <Image
-                src="/paodo-logo.svg"
-                alt="Paodo logo"
-                width={34}
-                height={34}
-                draggable={false}
-                className="block w-full h-full object-cover pointer-events-none"
-                unoptimized
-              />
+              <PaodoLogo className="block w-full h-full pointer-events-none" />
             </Link>
             <span className="font-semibold tracking-[-0.01em] text-lg leading-none inline-flex items-center">
               PAODO Workspace agents
@@ -408,7 +400,7 @@ export default function DashboardPage() {
                         <a
                           href={`/workspace/${s.workspaceId}?conversation=${s.conversationId}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-primary hover:underline"
+                          className="text-primary-ink hover:underline"
                           title="Open this conversation"
                         >
                           {s.conversationId.slice(0, 8)} ↗

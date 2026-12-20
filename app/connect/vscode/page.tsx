@@ -31,7 +31,7 @@ export default async function ConnectVscodePage({ searchParams }: { searchParams
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg-tint p-6">
-      <div className="w-full max-w-md rounded-lg border border-border bg-white p-8 shadow-sm">
+      <div className="w-full max-w-md rounded-lg border border-border bg-bg p-8 shadow-sm">
         <Image src="/paodo-logo.svg" alt="PAODO" width={40} height={40} />
         <h1 className="mb-2 mt-5 text-lg font-semibold">Authorize VS Code</h1>
         {request && !problem ? (

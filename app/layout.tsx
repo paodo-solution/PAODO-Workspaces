@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import SessionGuard from "@/components/shared/SessionGuard";
+import { THEME_BOOT_SCRIPT } from "@/lib/client/theme";
 
 export const metadata: Metadata = {
   title: "Workspace Agent",
@@ -10,7 +11,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The boot script may set data-theme before hydration, hence suppressHydrationWarning.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body>
         <SessionGuard />
         {children}

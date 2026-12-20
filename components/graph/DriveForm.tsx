@@ -33,7 +33,7 @@ export default function DriveForm({ onCreate, onClose }: DriveFormProps) {
   };
 
   return (
-    <div className="absolute top-3 right-3 z-20 bg-white border border-border rounded-card p-3 shadow-md flex flex-col gap-2 w-[260px]">
+    <div className="absolute top-3 right-3 z-20 bg-bg-raised border border-border rounded-card p-3 shadow-md flex flex-col gap-2 w-[260px]">
       <div className="font-semibold text-sm text-text">New shared drive</div>
       <input
         autoFocus

@@ -3,14 +3,17 @@
 import { MarkerType } from "@xyflow/react";
 import { DRIVE_KIND } from "./types";
 
+const EDGE_COLOR = "var(--color-text-3)";
+
+// The arrowhead takes the line's colour, so a link reads as one stroke.
 export const EDGE_STYLE = {
   type: "floating" as const,
-  style: { stroke: "var(--color-text-3)", strokeWidth: 1.5 },
-  markerEnd: { type: MarkerType.ArrowClosed, color: "var(--color-primary)" },
+  style: { stroke: EDGE_COLOR, strokeWidth: 1.5 },
+  markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLOR },
 };
 
 export const DRIVE_EDGE_STYLE = {
   type: "floating" as const,
-  style: { stroke: "var(--color-text-3)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+  style: { stroke: EDGE_COLOR, strokeWidth: 1.5, strokeDasharray: "5 4" },
   data: { kind: DRIVE_KIND as typeof DRIVE_KIND },
 };

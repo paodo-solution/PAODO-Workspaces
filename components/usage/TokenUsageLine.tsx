@@ -11,13 +11,13 @@ interface Props {
 export default function TokenUsageLine({ inputTokensTotal, inputTokensCacheRead, outputTokensTotal, scope }: Props) {
   return (
     <div className="flex justify-start gap-2.5 px-0.5 text-2xs select-none">
-      <span title={`Uncached input tokens ${scope}`} className="text-sky-800">
+      <span title={`Uncached input tokens ${scope}`} className="text-tokens-in">
         ↑ {uncachedInputTokens(inputTokensTotal, inputTokensCacheRead).toLocaleString()}
       </span>
       <span title={`Cached input tokens ${scope}`} className="text-text-3">
         ↻ {inputTokensCacheRead.toLocaleString()}
       </span>
-      <span title={`Output tokens ${scope}`} className="text-orange-800">
+      <span title={`Output tokens ${scope}`} className="text-tokens-out">
         ↓ {outputTokensTotal.toLocaleString()}
       </span>
     </div>

@@ -135,7 +135,7 @@ function StatusMark({ ok }: { ok: boolean }) {
       strokeLinejoin="round"
       role="img"
       aria-label={ok ? "Succeeded" : "Failed"}
-      className={ok ? "text-primary" : "text-danger"}
+      className={ok ? "text-primary-ink" : "text-danger"}
     >
       {ok ? <polyline points="5 12 10 17 19 7" /> : <path d="M6 6l12 12M18 6L6 18" />}
     </svg>
@@ -216,7 +216,7 @@ function ScheduleModal({ schedule, onClose }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 bg-[rgba(15,10,30,0.55)] flex items-center justify-center z-[1000] p-4 sm:p-6"
+      className="modal-backdrop sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !saving) onClose();
       }}
@@ -229,12 +229,12 @@ function ScheduleModal({ schedule, onClose }: ModalProps) {
           e.preventDefault();
           void save();
         }}
-        className="bg-bg rounded-2xl shadow-[0_24px_60px_rgba(15,10,30,0.35)] border border-border flex flex-col overflow-hidden w-[min(1120px,94vw)] h-[min(700px,90vh)]"
+        className="modal-panel flex flex-col overflow-hidden w-[min(1120px,94vw)] h-[min(700px,90vh)]"
       >
         {/* Header */}
         <header className="flex items-center justify-between gap-4 px-7 py-[18px] border-b border-border-soft shrink-0">
           <div className="flex items-center gap-3.5 min-w-0">
-            <span className="grid place-items-center w-10 h-10 rounded-[11px] bg-primary-tint text-primary shrink-0">
+            <span className="grid place-items-center w-10 h-10 rounded-[11px] bg-primary-tint text-primary-ink shrink-0">
               <CalendarIcon />
             </span>
             <div className="min-w-0">
@@ -410,7 +410,7 @@ export default function SchedulePanel({ workspaceId }: Props) {
         aria-label="Scheduled run"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className={`btn btn-ghost btn-sm ${active ? "text-primary bg-primary-tint" : ""}`}
+        className={`btn btn-ghost btn-sm ${active ? "text-primary-ink bg-primary-tint" : ""}`}
       >
         <CalendarIcon />
         <span>Schedule</span>

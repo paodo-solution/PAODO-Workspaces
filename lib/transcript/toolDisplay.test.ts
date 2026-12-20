@@ -38,16 +38,15 @@ describe("describeToolCall summary", () => {
     expect(summary("http_get", { url: "https://example.com" })).toBe("https://example.com");
   });
 
-  // The model's title stands in for the command, which stays reachable on hover.
-  it("shows execute_command's description, with the command as its tooltip", () => {
+  // The model's title stands in for the command, which the terminal shows.
+  it("shows execute_command's description in place of the command", () => {
     expect(describeToolCall("execute_command", { command: "ls -la", description: "List the files" })).toEqual({
       label: "Running command",
       summary: "List the files",
-      tooltip: "ls -la",
     });
   });
 
-  it("falls back to the command, with no tooltip, for a call without a description", () => {
+  it("falls back to the command for a call without a description", () => {
     expect(describeToolCall("execute_command", { command: "ls -la", description: "  " })).toEqual({
       label: "Running command",
       summary: "ls -la",
@@ -88,12 +87,11 @@ describe("describeToolCall summary", () => {
     expect(summary("apt_install", { packages: "ffmpeg" })).toBe("");
   });
 
-  // next_step can run long, so it waits on hover rather than filling the row.
-  it("renders compact_context as its level, with next_step as the tooltip", () => {
+  // next_step can run long, so it stays off the row.
+  it("renders compact_context as its level only", () => {
     expect(describeToolCall("compact_context", { level: "medium", next_step: "Run the tests" })).toEqual({
       label: "compact_context - medium",
       summary: "",
-      tooltip: "Run the tests",
     });
     expect(describeToolCall("compact_context", {})).toEqual({ label: "compact_context", summary: "" });
   });
@@ -126,14 +124,14 @@ describe("describeToolCall summary", () => {
     expect(summary("drive_terminal", args)).toBe("a808ecd5 · python3 hello.py");
   });
 
-  // An unmapped tool, or a mapped one whose argument is absent, contributes no summary line rather
-  // than rendering "undefined" into a chat bubble.
   // A model can leak its own call syntax into the name field ("invoke name="); the row says so instead.
   it("labels a name no provider allows as an invalid tool call", () => {
     expect(describeToolCall("invoke name=", { action: "list" })).toEqual({ label: "Invalid tool call", summary: "" });
     expect(describeToolCall("some_new-tool").label).toBe("some new-tool");
   });
 
+  // An unmapped tool, or a mapped one whose argument is absent, contributes no summary line rather
+  // than rendering "undefined" into a chat bubble.
   it("returns an empty summary for unknown tools and missing arguments", () => {
     expect(summary("some_new_tool", { anything: 1 })).toBe("");
     expect(summary("file_read", {})).toBe("");

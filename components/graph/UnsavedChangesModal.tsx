@@ -17,8 +17,8 @@ export default function UnsavedChangesModal({
   onCancel,
 }: UnsavedChangesModalProps) {
   return (
-    <div className="fixed inset-0 bg-[rgba(15,10,30,0.55)] flex items-center justify-center z-[1000]">
-      <div className="bg-white rounded-2xl shadow-[0_18px_40px_rgba(15,10,30,0.25)] p-[30px_34px] w-[min(460px,calc(100vw-48px))] border border-[rgba(15,10,30,0.08)]">
+    <div className="modal-backdrop">
+      <div className="modal-panel p-[30px_34px] w-[min(460px,calc(100vw-48px))]">
         <div className="font-semibold text-[19px] mb-3 text-text">Unsaved changes</div>
         <p className="text-sm text-text-2 m-0 mb-[26px] leading-[1.5]">
           You have unsaved changes to the agent graph. What would you like to do?

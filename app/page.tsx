@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import PaodoLogo from "@/components/shared/PaodoLogo";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import DescriptionBlock from "@/components/home/DescriptionBlock";
@@ -11,7 +11,6 @@ import EnvVarsBlock from "@/components/home/EnvVarsBlock";
 import McpBlock from "@/components/home/McpBlock";
 import InternetAccessBlock from "@/components/home/InternetAccessBlock";
 import ConfirmDeleteModal from "@/components/home/ConfirmDeleteModal";
-import SettingsModal from "@/components/settings/SettingsModal";
 import TopBar from "@/components/layout/TopBar";
 import { AsyncState } from "@/components/shared/AsyncState";
 import { Spinner } from "@/components/shared/Spinner";
@@ -77,7 +76,6 @@ export default function HomePage() {
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
   // Bumped when Settings closes to re-read the model catalog: provider keys edited there drive ModelBlock's
   // "cannot run" warning, which is only visible once the modal is shut.
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -134,17 +132,11 @@ export default function HomePage() {
   return (
     <div className="flex flex-col h-screen">
       <TopBar
+        onSettingsClose={() => setCatalogVersion((version) => version + 1)}
         left={
           <div className="flex items-center gap-2">
             <div className="w-[34px] h-[34px] rounded-[10px] overflow-hidden flex-shrink-0 inline-flex items-center justify-center bg-gradient-to-br from-primary to-primary-2">
-              <Image
-                src="/paodo-logo.svg"
-                alt="Paodo logo"
-                width={34}
-                height={34}
-                className="block w-full h-full object-cover"
-                unoptimized
-              />
+              <PaodoLogo className="block w-full h-full pointer-events-none" />
             </div>
             <span className="font-semibold tracking-[-0.01em] text-lg leading-none inline-flex items-center">
               PAODO Workspace agents
@@ -154,7 +146,7 @@ export default function HomePage() {
         right={
           <div className="flex items-center gap-1">
             <button
-              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary"
+              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary-ink"
               onClick={() => router.push("/dashboard")}
               title="Usage Dashboard"
             >
@@ -166,7 +158,7 @@ export default function HomePage() {
               Dashboard
             </button>
             <button
-              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary"
+              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary-ink"
               onClick={() => router.push("/graph")}
               title="Agent Graph"
             >
@@ -195,30 +187,8 @@ export default function HomePage() {
               </svg>
               Graph
             </button>
-            <button className="iconbtn" onClick={() => setShowSettings(true)} title="Settings" aria-label="Settings">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12 15.25A3.25 3.25 0 1 0 12 8.75a3.25 3.25 0 0 0 0 6.5Z"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                />
-                <path
-                  d="M19.4 13.5a7.8 7.8 0 0 0 0-3l2-1.55-2-3.46-2.47 1a8.2 8.2 0 0 0-2.6-1.5L14 2.35h-4l-.34 2.64a8.2 8.2 0 0 0-2.6 1.5l-2.46-1-2 3.46 2 1.55a7.8 7.8 0 0 0 0 3l-2 1.55 2 3.46 2.47-1a8.2 8.2 0 0 0 2.6 1.5l.33 2.64h4l.34-2.64a8.2 8.2 0 0 0 2.6-1.5l2.46 1 2-3.46-2-1.55Z"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
           </div>
         }
-      />
-      <SettingsModal
-        open={showSettings}
-        onClose={() => {
-          setShowSettings(false);
-          setCatalogVersion((version) => version + 1);
-        }}
       />
 
       <div className="flex flex-1 min-h-0 bg-bg">
@@ -233,7 +203,7 @@ export default function HomePage() {
 
           {showCreateForm && (
             <div
-              className="flex-none bg-white border border-border rounded-card p-2.5 flex flex-col gap-2 shadow-sm"
+              className="flex-none bg-bg border border-border rounded-card p-2.5 flex flex-col gap-2 shadow-sm"
               onClick={(e) => e.stopPropagation()}
             >
               <input
@@ -312,8 +282,8 @@ export default function HomePage() {
                 className={`flex-none flex items-center justify-between min-h-[34px] px-2.5 py-[7px] border-0 border-l-[3px] bg-transparent rounded-[4px] cursor-pointer text-left text-sm w-full transition-[background,border-color,color] duration-[120ms] overflow-hidden
                   ${
                     w.id === selectedId
-                      ? "bg-primary-tint border-l-primary text-primary font-medium"
-                      : "border-l-transparent text-text hover:bg-black/[.04]"
+                      ? "bg-primary-tint border-l-primary text-primary-ink font-medium"
+                      : "border-l-transparent text-text hover:bg-hover"
                   }`}
                 onClick={() => handleSelect(w.id)}
               >

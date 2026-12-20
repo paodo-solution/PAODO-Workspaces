@@ -106,7 +106,7 @@ export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowl
       {!showForm ? (
         <button
           type="button"
-          className="linkbtn px-0 text-primary self-start"
+          className="linkbtn px-0 text-primary-ink self-start"
           onClick={() => {
             resetForm();
             setShowForm(true);
@@ -115,7 +115,7 @@ export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowl
           + Add secret
         </button>
       ) : (
-        <div className="flex flex-col gap-3 bg-white border border-border rounded-ctrl p-[12px_14px]">
+        <div className="flex flex-col gap-3 bg-bg border border-border rounded-ctrl p-[12px_14px]">
           <label className="flex flex-col gap-1">
             <span className="text-xs font-medium text-text">Name</span>
             <input
@@ -147,7 +147,7 @@ export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowl
                 </DomainField>
               ))}
             </div>
-            <button type="button" className="linkbtn px-0 text-primary mt-1 self-start" onClick={addDomainField}>
+            <button type="button" className="linkbtn px-0 text-primary-ink mt-1 self-start" onClick={addDomainField}>
               + Add domain
             </button>
           </div>

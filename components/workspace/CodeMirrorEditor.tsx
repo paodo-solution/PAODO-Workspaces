@@ -173,32 +173,35 @@ const editorTheme = EditorView.theme({
   ".cm-foldPlaceholder": { backgroundColor: "var(--color-bg-deep)", border: "none", color: "var(--color-text-3)" },
 });
 
-// GitHub-light syntax colours (mirrors GitHub's light code theme) to fit the app's light palette.
-const githubLight = HighlightStyle.define([
+// GitHub syntax colours, light or dark, read from the --syn-* variables in globals.css.
+const githubSyntax = HighlightStyle.define([
   // Keywords and the literal constants true/false/null share GitHub's red.
-  { tag: [t.keyword, t.moduleKeyword, t.controlKeyword, t.operatorKeyword, t.bool, t.null], color: "#d73a49" },
-  { tag: [t.string, t.special(t.string), t.character, t.regexp], color: "#032f62" },
-  { tag: t.escape, color: "#22863a" },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: "#6a737d", fontStyle: "italic" },
+  {
+    tag: [t.keyword, t.moduleKeyword, t.controlKeyword, t.operatorKeyword, t.bool, t.null],
+    color: "var(--syn-keyword)",
+  },
+  { tag: [t.string, t.special(t.string), t.character, t.regexp], color: "var(--syn-string)" },
+  { tag: t.escape, color: "var(--syn-escape)" },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--syn-comment)", fontStyle: "italic" },
   // Numbers plus named/builtin constants (e.g. None, NaN, PI).
-  { tag: [t.number, t.atom, t.constant(t.variableName), t.standard(t.name)], color: "#005cc5" },
+  { tag: [t.number, t.atom, t.constant(t.variableName), t.standard(t.name)], color: "var(--syn-number)" },
   // Object keys / property names in purple so JSON keys stand out from their (navy) string values.
-  { tag: [t.propertyName, t.function(t.propertyName)], color: "#6f42c1" },
+  { tag: [t.propertyName, t.function(t.propertyName)], color: "var(--syn-func)" },
   // Function and method names.
-  { tag: [t.function(t.variableName), t.macroName], color: "#6f42c1" },
+  { tag: [t.function(t.variableName), t.macroName], color: "var(--syn-func)" },
   // Types, classes and namespaces get their own orange so they don't blur into functions/keys.
-  { tag: [t.typeName, t.className, t.namespace, t.definition(t.typeName)], color: "#e36209" },
-  { tag: t.tagName, color: "#22863a" },
+  { tag: [t.typeName, t.className, t.namespace, t.definition(t.typeName)], color: "var(--syn-type)" },
+  { tag: t.tagName, color: "var(--syn-escape)" },
   // HTML/JSX attributes and decorators/annotations.
-  { tag: [t.attributeName, t.annotation], color: "#6f42c1" },
-  { tag: [t.operator, t.punctuation, t.separator, t.bracket], color: "#24292e" },
-  { tag: [t.variableName, t.definition(t.variableName), t.labelName], color: "#24292e" },
-  { tag: [t.meta, t.documentMeta], color: "#6a737d" },
-  { tag: [t.link, t.url], color: "#032f62", textDecoration: "underline" },
-  { tag: t.heading, color: "#005cc5", fontWeight: "bold" },
+  { tag: [t.attributeName, t.annotation], color: "var(--syn-func)" },
+  { tag: [t.operator, t.punctuation, t.separator, t.bracket], color: "var(--syn-plain)" },
+  { tag: [t.variableName, t.definition(t.variableName), t.labelName], color: "var(--syn-plain)" },
+  { tag: [t.meta, t.documentMeta], color: "var(--syn-comment)" },
+  { tag: [t.link, t.url], color: "var(--syn-string)", textDecoration: "underline" },
+  { tag: t.heading, color: "var(--syn-number)", fontWeight: "bold" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strong, fontWeight: "bold" },
-  { tag: t.invalid, color: "#cb2431" },
+  { tag: t.invalid, color: "var(--syn-invalid)" },
 ]);
 
 interface Props {
@@ -209,7 +212,7 @@ interface Props {
 
 export default function CodeMirrorEditor({ value, onChange, filePath }: Props) {
   const extensions = useMemo(
-    () => [...languageFor(filePath), Prec.highest(syntaxHighlighting(githubLight))],
+    () => [...languageFor(filePath), Prec.highest(syntaxHighlighting(githubSyntax))],
     [filePath],
   );
 

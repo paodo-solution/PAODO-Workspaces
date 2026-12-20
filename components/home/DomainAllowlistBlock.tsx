@@ -83,7 +83,7 @@ export default function DomainAllowlistBlock({ enabled, domains, onToggle, onAdd
             </DomainField>
           )}
           {!adding && (
-            <button type="button" className="linkbtn px-0 text-primary self-start" onClick={() => setAdding(true)}>
+            <button type="button" className="linkbtn px-0 text-primary-ink self-start" onClick={() => setAdding(true)}>
               + Add domain
             </button>
           )}
