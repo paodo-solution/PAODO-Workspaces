@@ -74,6 +74,9 @@ const MOONSHOT_MODELS: readonly ModelSpec[] = [
 ];
 
 const MISTRAL_MODELS: readonly ModelSpec[] = [
+  // Mistral 5 (public preview) always thinks: measured, it 400s on "none" and takes only low|high|max.
+  { id: "mistral-5-nano", efforts: ["low", "high", "max"] },
+  { id: "mistral-5-flash", efforts: ["low", "high", "max"] },
   // Pinned by id: `mistral-large-latest` still resolves to Large 3, whose quota is 15 requests/min.
   // A plain on/off switch: "none" disables reasoning, "high" enables it.
   { id: "mistral-large-4", efforts: ["none", "high"] },

@@ -3,19 +3,16 @@
 import { AIMessage, type BaseMessage, type BaseMessageChunk } from "@langchain/core/messages";
 import { ChatOpenAI, ChatOpenAICompletions, type ChatOpenAIFields } from "@langchain/openai";
 import { replayReasoning } from "./reasoningReplay";
-import { THINKING_OFF_EFFORT, type ReasoningEffort } from "../models/llmSelection";
+import type { ReasoningEffort } from "../models/llmSelection";
 
 type MistralTextChunk = { type: "text"; text: string };
 type MistralThinkChunk = { type: "thinking"; thinking: MistralTextChunk[] };
 export type MistralReplayContent = Array<MistralThinkChunk | MistralTextChunk>;
 
-type MistralReasoningEffort = "high" | "none";
-
-/** Mistral reasoning is on/off. Off is sent explicitly: measured, Large 4 reasons when the field is absent. */
-function mistralReasoningConfig(effort: ReasoningEffort): {
-  modelKwargs: { reasoning_effort: MistralReasoningEffort };
-} {
-  return { modelKwargs: { reasoning_effort: effort === THINKING_OFF_EFFORT ? "none" : "high" } };
+// Sent as stored, always, since each model reasons when the field is absent. The registry keeps it to the
+// model's own levels: Large 4 takes none|high, Mistral 5 low|high|max and 400s on anything else.
+function mistralReasoningConfig(effort: ReasoningEffort): { modelKwargs: { reasoning_effort: ReasoningEffort } } {
+  return { modelKwargs: { reasoning_effort: effort } };
 }
 
 // Maps the conversation scope to a stable prompt_cache_key so each turn reuses the prefix. Must use
@@ -23,7 +20,7 @@ function mistralReasoningConfig(effort: ReasoningEffort): {
 export function mistralRequestConfig(
   effort: ReasoningEffort,
   cacheScopeId?: string,
-): { modelKwargs: { reasoning_effort: MistralReasoningEffort }; promptCacheKey?: string } {
+): { modelKwargs: { reasoning_effort: ReasoningEffort }; promptCacheKey?: string } {
   return {
     ...mistralReasoningConfig(effort),
     ...(cacheScopeId ? { promptCacheKey: cacheScopeId } : {}),
