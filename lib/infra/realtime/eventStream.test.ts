@@ -85,4 +85,15 @@ describe("openEventStream", () => {
     expect(await next(reader)).toBeNull();
     expect(openEventStreamCount("test")).toBe(0);
   });
+
+  it("takes no slot, listener or timer when ready throws", () => {
+    vi.useFakeTimers();
+    const ready = () => {
+      throw new Error("boom");
+    };
+    expect(() => openEventStream(request(), options({ ready }))).toThrow("boom");
+    expect(openEventStreamCount("test")).toBe(0);
+    expect(listenerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

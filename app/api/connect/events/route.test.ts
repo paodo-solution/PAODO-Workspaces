@@ -1,10 +1,13 @@
 // The device's live stream: refused without a valid device, `ready` first, events forwarded, ended once the device is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const device = vi.hoisted(() => ({ id: "d1" as string | null }));
+const device = vi.hoisted(() => ({ id: "d1" as string | null, brokerFails: false }));
 vi.mock("@/lib/api/deviceAuth", () => ({ deviceIdFromRequest: () => device.id }));
 vi.mock("@/lib/agent/runBroker", () => ({
-  runningConversations: () => [{ workspaceId: "w1", conversationId: "c1" }],
+  runningConversations: () => {
+    if (device.brokerFails) throw new Error("broker down");
+    return [{ workspaceId: "w1", conversationId: "c1" }];
+  },
 }));
 
 import { SSE_KEEPALIVE_MS } from "@/lib/agent/sse";
@@ -23,6 +26,7 @@ async function next(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<st
 
 beforeEach(() => {
   device.id = "d1";
+  device.brokerFails = false;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -67,6 +71,17 @@ describe("GET /api/connect/events", () => {
     expect(response.status).toBe(200);
     const again = response.body!.getReader();
     for (const reader of [...readers.slice(1), again]) await reader.cancel();
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("gives the device's slot back when the stream fails to open", async () => {
+    device.brokerFails = true;
+    for (let i = 0; i < MAX_EVENT_STREAMS_PER_DEVICE; i++) expect(() => GET(request())).toThrow("broker down");
+
+    device.brokerFails = false;
+    const response = GET(request());
+    expect(response.status).toBe(200);
+    await response.body!.cancel();
     expect(listenerCount()).toBe(0);
   });
 

@@ -27,14 +27,19 @@ export function GET(request: Request) {
   }
   perDevice.set(deviceId, open + 1);
 
-  const response = openEventStream(request, {
-    kind: "device",
-    max: MAX_DEVICE_EVENT_STREAMS,
-    ready: () => ({ type: "ready", running: runningConversations() }),
-    stillAllowed: () => deviceIdFromRequest(request) !== null,
-    onClose: () => release(deviceId),
-  });
+  let response: Response | null = null;
+  try {
+    response = openEventStream(request, {
+      kind: "device",
+      max: MAX_DEVICE_EVENT_STREAMS,
+      ready: () => ({ type: "ready", running: runningConversations() }),
+      stillAllowed: () => deviceIdFromRequest(request) !== null,
+      onClose: () => release(deviceId),
+    });
+  } finally {
+    // Not opened (refused or threw), so onClose will never run: give the device's slot back here.
+    if (!response) release(deviceId);
+  }
   if (response) return response;
-  release(deviceId);
   return errorResponse("SERVICE_UNAVAILABLE", "Too many live connections; try again shortly", { request });
 }

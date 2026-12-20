@@ -34,6 +34,8 @@ export function openEventStream(request: Request, options: EventStreamOptions): 
   const { kind, max, ready, forward = (event: AppEvent) => event, stillAllowed, onClose } = options;
   const open = openEventStreamCount(kind);
   if (open >= max) return null;
+  // Built before anything is taken, so a `ready` that throws leaves no slot, listener or timer behind.
+  const first = frame(ready());
   openByKind.set(kind, open + 1);
 
   let close = () => {};
@@ -68,7 +70,7 @@ export function openEventStream(request: Request, options: EventStreamOptions): 
             /* already closed */
           }
         };
-        send(frame(ready()));
+        send(first);
         if (request.signal.aborted) close();
         else request.signal.addEventListener("abort", close);
       },
