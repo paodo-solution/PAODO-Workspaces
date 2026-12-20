@@ -29,6 +29,14 @@
     "cache_read_input_token_cost": 2.5e-7,
     "cache_creation_input_token_cost": 0.0000125
   },
+  "claude-fable-5-2": {
+    "provider": "anthropic",
+    "source": "litellm",
+    "input_cost_per_token": 0.000008,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 2e-7,
+    "cache_creation_input_token_cost": 0.00001
+  },
   "claude-haiku-4-5": {
     "provider": "anthropic",
     "source": "litellm",
@@ -75,6 +83,14 @@
     "output_cost_per_token": 0.00005,
     "cache_read_input_token_cost": 2.5e-7,
     "cache_creation_input_token_cost": 0.0000125
+  },
+  "claude-mythos-5-2": {
+    "provider": "anthropic",
+    "source": "litellm",
+    "input_cost_per_token": 0.000008,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 2e-7,
+    "cache_creation_input_token_cost": 0.00001
   },
   "claude-mythos-preview": {
     "provider": "anthropic",
@@ -162,14 +178,7 @@
     "input_cost_per_token": 0.000003,
     "output_cost_per_token": 0.000015,
     "cache_read_input_token_cost": 3e-7,
-    "cache_creation_input_token_cost": 0.00000375,
-    "long_prompt": {
-      "above_tokens": 200000,
-      "input_cost_per_token": 0.000006,
-      "output_cost_per_token": 0.0000225,
-      "cache_read_input_token_cost": 6e-7,
-      "cache_creation_input_token_cost": 0.0000075
-    }
+    "cache_creation_input_token_cost": 0.00000375
   },
   "claude-sonnet-4-5-20250929": {
     "provider": "anthropic",
@@ -177,14 +186,7 @@
     "input_cost_per_token": 0.000003,
     "output_cost_per_token": 0.000015,
     "cache_read_input_token_cost": 3e-7,
-    "cache_creation_input_token_cost": 0.00000375,
-    "long_prompt": {
-      "above_tokens": 200000,
-      "input_cost_per_token": 0.000006,
-      "output_cost_per_token": 0.0000225,
-      "cache_read_input_token_cost": 6e-7,
-      "cache_creation_input_token_cost": 0.0000075
-    }
+    "cache_creation_input_token_cost": 0.00000375
   },
   "claude-sonnet-4-6": {
     "provider": "anthropic",
@@ -237,19 +239,25 @@
     "input_cost_per_token": 0.000003,
     "output_cost_per_token": 0.000012
   },
+  "computer-use-preview-2025-03-11": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000003,
+    "output_cost_per_token": 0.000012
+  },
   "daybreak-blue-latest": {
     "provider": "openai",
     "source": "litellm",
-    "input_cost_per_token": 0.000004,
-    "output_cost_per_token": 0.00002,
-    "cache_read_input_token_cost": 4e-7,
-    "cache_creation_input_token_cost": 0.000005,
+    "input_cost_per_token": 0.000005,
+    "output_cost_per_token": 0.00003,
+    "cache_read_input_token_cost": 5e-7,
+    "cache_creation_input_token_cost": 0.00000625,
     "long_prompt": {
       "above_tokens": 272000,
-      "input_cost_per_token": 0.000008,
-      "output_cost_per_token": 0.00003,
-      "cache_read_input_token_cost": 8e-7,
-      "cache_creation_input_token_cost": 0.00001
+      "input_cost_per_token": 0.00001,
+      "output_cost_per_token": 0.000045,
+      "cache_read_input_token_cost": 0.000001,
+      "cache_creation_input_token_cost": 0.0000125
     }
   },
   "daybreak-red-latest": {
@@ -289,6 +297,13 @@
     "output_cost_per_token": 4.2e-7,
     "cache_read_input_token_cost": 2.8e-8
   },
+  "deepseek-v4-1-flash-1017": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 3e-7,
+    "output_cost_per_token": 0.0000012,
+    "cache_read_input_token_cost": 7e-9
+  },
   "deepseek-v4-flash": {
     "provider": "deepseek",
     "source": "litellm",
@@ -327,7 +342,7 @@
     "currency": "EUR",
     "input_cost_per_token": 6e-7,
     "output_cost_per_token": 0.0000018,
-    "cache_read_input_token_cost": 1.2e-7
+    "cache_read_input_token_cost": 1.2000000000000002e-7
   },
   "deepseek/deepseek-chat": {
     "provider": "deepseek",
@@ -512,6 +527,13 @@
     "output_cost_per_token": 0.0000044,
     "cache_read_input_token_cost": 1.4e-7
   },
+  "glm-5-latest": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 0.0000014,
+    "output_cost_per_token": 0.0000044,
+    "cache_read_input_token_cost": 1.4e-7
+  },
   "glm-5.3": {
     "provider": "scaleway",
     "source": "scaleway",
@@ -688,6 +710,13 @@
     "output_cost_per_token": 6e-7,
     "cache_read_input_token_cost": 7.5e-8
   },
+  "gpt-4o-mini-search-preview-2025-03-11": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 1.5e-7,
+    "output_cost_per_token": 6e-7,
+    "cache_read_input_token_cost": 7.5e-8
+  },
   "gpt-4o-mini-transcribe": {
     "provider": "openai",
     "source": "litellm",
@@ -725,6 +754,13 @@
     "output_cost_per_token": 0.00001
   },
   "gpt-4o-search-preview": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.0000025,
+    "output_cost_per_token": 0.00001,
+    "cache_read_input_token_cost": 0.00000125
+  },
+  "gpt-4o-search-preview-2025-03-11": {
     "provider": "openai",
     "source": "litellm",
     "input_cost_per_token": 0.0000025,
@@ -1037,6 +1073,13 @@
     "output_cost_per_token": 0.000075,
     "cache_read_input_token_cost": 0.00000125
   },
+  "gpt-5.5-cyber-preview": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.0000125,
+    "output_cost_per_token": 0.000075,
+    "cache_read_input_token_cost": 0.00000125
+  },
   "gpt-5.5-pro": {
     "provider": "openai",
     "source": "litellm",
@@ -1062,16 +1105,16 @@
   "gpt-5.6": {
     "provider": "openai",
     "source": "litellm",
-    "input_cost_per_token": 0.000004,
-    "output_cost_per_token": 0.00002,
-    "cache_read_input_token_cost": 4e-7,
-    "cache_creation_input_token_cost": 0.000005,
+    "input_cost_per_token": 0.000005,
+    "output_cost_per_token": 0.00003,
+    "cache_read_input_token_cost": 5e-7,
+    "cache_creation_input_token_cost": 0.00000625,
     "long_prompt": {
       "above_tokens": 272000,
-      "input_cost_per_token": 0.000008,
-      "output_cost_per_token": 0.00003,
-      "cache_read_input_token_cost": 8e-7,
-      "cache_creation_input_token_cost": 0.00001
+      "input_cost_per_token": 0.00001,
+      "output_cost_per_token": 0.000045,
+      "cache_read_input_token_cost": 0.000001,
+      "cache_creation_input_token_cost": 0.0000125
     }
   },
   "gpt-5.6-cyber": {
@@ -1107,16 +1150,16 @@
   "gpt-5.6-sol": {
     "provider": "openai",
     "source": "litellm",
-    "input_cost_per_token": 0.000004,
-    "output_cost_per_token": 0.00002,
-    "cache_read_input_token_cost": 4e-7,
-    "cache_creation_input_token_cost": 0.000005,
+    "input_cost_per_token": 0.000005,
+    "output_cost_per_token": 0.00003,
+    "cache_read_input_token_cost": 5e-7,
+    "cache_creation_input_token_cost": 0.00000625,
     "long_prompt": {
       "above_tokens": 272000,
-      "input_cost_per_token": 0.000008,
-      "output_cost_per_token": 0.00003,
-      "cache_read_input_token_cost": 8e-7,
-      "cache_creation_input_token_cost": 0.00001
+      "input_cost_per_token": 0.00001,
+      "output_cost_per_token": 0.000045,
+      "cache_read_input_token_cost": 0.000001,
+      "cache_creation_input_token_cost": 0.0000125
     }
   },
   "gpt-5.6-terra": {
@@ -1149,6 +1192,47 @@
       "cache_creation_input_token_cost": 0.000025
     }
   },
+  "gpt-6-astra-healthcare": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.00001,
+    "output_cost_per_token": 0.00005,
+    "cache_read_input_token_cost": 0.000001,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.00002,
+      "output_cost_per_token": 0.000075,
+      "cache_read_input_token_cost": 0.000002
+    }
+  },
+  "gpt-6-astra-law": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.00001,
+    "output_cost_per_token": 0.00005,
+    "cache_read_input_token_cost": 0.000001,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.00002,
+      "output_cost_per_token": 0.000075,
+      "cache_read_input_token_cost": 0.000002
+    }
+  },
+  "gpt-6-cyber": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.00002,
+    "output_cost_per_token": 0.0001,
+    "cache_read_input_token_cost": 0.000002,
+    "cache_creation_input_token_cost": 0.000025,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.00004,
+      "output_cost_per_token": 0.00015,
+      "cache_read_input_token_cost": 0.000004,
+      "cache_creation_input_token_cost": 0.00005
+    }
+  },
   "gpt-6-luna": {
     "provider": "openai",
     "source": "litellm",
@@ -1162,6 +1246,36 @@
       "output_cost_per_token": 7.5e-7,
       "cache_read_input_token_cost": 2e-8,
       "cache_creation_input_token_cost": 2.5e-7
+    }
+  },
+  "gpt-6-luna-healthcare": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 1e-7,
+    "output_cost_per_token": 5e-7,
+    "cache_read_input_token_cost": 1e-8,
+    "cache_creation_input_token_cost": 1.25e-7,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 2e-7,
+      "output_cost_per_token": 7.5e-7,
+      "cache_read_input_token_cost": 2e-8,
+      "cache_creation_input_token_cost": 2.5e-7
+    }
+  },
+  "gpt-6-rosalind": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.00001,
+    "output_cost_per_token": 0.00005,
+    "cache_read_input_token_cost": 0.000001,
+    "cache_creation_input_token_cost": 0.0000125,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.00002,
+      "output_cost_per_token": 0.000075,
+      "cache_read_input_token_cost": 0.000002,
+      "cache_creation_input_token_cost": 0.000025
     }
   },
   "gpt-6-sol": {
@@ -1194,6 +1308,154 @@
       "cache_creation_input_token_cost": 0.000005
     }
   },
+  "gpt-6.1-sol-healthcare": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.00001,
+    "cache_read_input_token_cost": 1e-7,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000004,
+      "output_cost_per_token": 0.000015,
+      "cache_read_input_token_cost": 2e-7
+    }
+  },
+  "gpt-6.1-terra": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000001,
+    "output_cost_per_token": 0.000005,
+    "cache_read_input_token_cost": 5e-8,
+    "cache_creation_input_token_cost": 0.00000125,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000002,
+      "output_cost_per_token": 0.0000075,
+      "cache_read_input_token_cost": 1e-7,
+      "cache_creation_input_token_cost": 0.0000025
+    }
+  },
+  "gpt-6.1-terra-healthcare": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000001,
+    "output_cost_per_token": 0.000005,
+    "cache_read_input_token_cost": 5e-8,
+    "cache_creation_input_token_cost": 0.00000125,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000002,
+      "output_cost_per_token": 0.0000075,
+      "cache_read_input_token_cost": 1e-7,
+      "cache_creation_input_token_cost": 0.0000025
+    }
+  },
+  "gpt-6.2-astra": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000008,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 4e-7,
+    "cache_creation_input_token_cost": 0.00001,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000016,
+      "output_cost_per_token": 0.00006,
+      "cache_read_input_token_cost": 8e-7,
+      "cache_creation_input_token_cost": 0.00002
+    }
+  },
+  "gpt-6.2-astra-healthcare": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000008,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 4e-7,
+    "cache_creation_input_token_cost": 0.00001,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000016,
+      "output_cost_per_token": 0.00006,
+      "cache_read_input_token_cost": 8e-7,
+      "cache_creation_input_token_cost": 0.00002
+    }
+  },
+  "gpt-6.2-astra-law": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000008,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 4e-7,
+    "cache_creation_input_token_cost": 0.00001,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000016,
+      "output_cost_per_token": 0.00006,
+      "cache_read_input_token_cost": 8e-7,
+      "cache_creation_input_token_cost": 0.00002
+    }
+  },
+  "gpt-6.2-sol": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.00001,
+    "cache_read_input_token_cost": 1e-7,
+    "cache_creation_input_token_cost": 0.0000025,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000004,
+      "output_cost_per_token": 0.000015,
+      "cache_read_input_token_cost": 2e-7,
+      "cache_creation_input_token_cost": 0.000005
+    }
+  },
+  "gpt-6.2-sol-healthcare": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.00001,
+    "cache_read_input_token_cost": 1e-7,
+    "cache_creation_input_token_cost": 0.0000025,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000004,
+      "output_cost_per_token": 0.000015,
+      "cache_read_input_token_cost": 2e-7,
+      "cache_creation_input_token_cost": 0.000005
+    }
+  },
+  "gpt-6.3-astra": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000008,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 4e-7,
+    "cache_creation_input_token_cost": 0.00001,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000016,
+      "output_cost_per_token": 0.00006,
+      "cache_read_input_token_cost": 8e-7,
+      "cache_creation_input_token_cost": 0.00002
+    }
+  },
+  "gpt-6.3-astra-healthcare": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000008,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 4e-7,
+    "cache_creation_input_token_cost": 0.00001,
+    "long_prompt": {
+      "above_tokens": 272000,
+      "input_cost_per_token": 0.000016,
+      "output_cost_per_token": 0.00006,
+      "cache_read_input_token_cost": 8e-7,
+      "cache_creation_input_token_cost": 0.00002
+    }
+  },
   "gpt-audio": {
     "provider": "openai",
     "source": "litellm",
@@ -1218,6 +1480,12 @@
     "input_cost_per_token": 6e-7,
     "output_cost_per_token": 0.0000024
   },
+  "gpt-audio-mini-2025-10-06": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 6e-7,
+    "output_cost_per_token": 0.0000024
+  },
   "gpt-audio-mini-2025-12-15": {
     "provider": "openai",
     "source": "litellm",
@@ -1227,16 +1495,16 @@
   "gpt-daybreak-blue-latest": {
     "provider": "openai",
     "source": "litellm",
-    "input_cost_per_token": 0.000004,
-    "output_cost_per_token": 0.00002,
-    "cache_read_input_token_cost": 4e-7,
-    "cache_creation_input_token_cost": 0.000005,
+    "input_cost_per_token": 0.000005,
+    "output_cost_per_token": 0.00003,
+    "cache_read_input_token_cost": 5e-7,
+    "cache_creation_input_token_cost": 0.00000625,
     "long_prompt": {
       "above_tokens": 272000,
-      "input_cost_per_token": 0.000008,
-      "output_cost_per_token": 0.00003,
-      "cache_read_input_token_cost": 8e-7,
-      "cache_creation_input_token_cost": 0.00001
+      "input_cost_per_token": 0.00001,
+      "output_cost_per_token": 0.000045,
+      "cache_read_input_token_cost": 0.000001,
+      "cache_creation_input_token_cost": 0.0000125
     }
   },
   "gpt-daybreak-red-latest": {
@@ -1323,6 +1591,13 @@
     "input_cost_per_token": 6e-7,
     "output_cost_per_token": 0.0000024,
     "cache_read_input_token_cost": 6e-8
+  },
+  "gpt-rosalind-discovery": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000005,
+    "output_cost_per_token": 0.000025,
+    "cache_read_input_token_cost": 5e-7
   },
   "gpt-rosalind-research": {
     "provider": "openai",
@@ -1428,6 +1703,34 @@
     "output_cost_per_token": 1.5e-7,
     "cache_read_input_token_cost": 1.5e-8
   },
+  "mistral-5-0-flash": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 2.1e-7,
+    "output_cost_per_token": 6e-7,
+    "cache_read_input_token_cost": 2.5e-8
+  },
+  "mistral-5-0-nano": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 1.05e-7,
+    "output_cost_per_token": 3e-7,
+    "cache_read_input_token_cost": 1.25e-8
+  },
+  "mistral-5-flash": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 2.1e-7,
+    "output_cost_per_token": 6e-7,
+    "cache_read_input_token_cost": 2.5e-8
+  },
+  "mistral-5-nano": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 1.05e-7,
+    "output_cost_per_token": 3e-7,
+    "cache_read_input_token_cost": 1.25e-8
+  },
   "mistral-code-agent-latest": {
     "provider": "mistral",
     "source": "litellm",
@@ -1466,23 +1769,23 @@
   "mistral-large-4": {
     "provider": "mistral",
     "source": "litellm",
-    "input_cost_per_token": 6.8e-7,
-    "output_cost_per_token": 0.00000209,
-    "cache_read_input_token_cost": 6.8e-8
+    "input_cost_per_token": 7e-7,
+    "output_cost_per_token": 0.0000021,
+    "cache_read_input_token_cost": 7e-8
   },
   "mistral-large-4-0": {
     "provider": "mistral",
     "source": "litellm",
-    "input_cost_per_token": 6.8e-7,
-    "output_cost_per_token": 0.00000209,
-    "cache_read_input_token_cost": 6.8e-8
+    "input_cost_per_token": 7e-7,
+    "output_cost_per_token": 0.0000021,
+    "cache_read_input_token_cost": 7e-8
   },
   "mistral-large-latest": {
     "provider": "mistral",
     "source": "litellm",
-    "input_cost_per_token": 5e-7,
-    "output_cost_per_token": 0.0000015,
-    "cache_read_input_token_cost": 5e-8
+    "input_cost_per_token": 7e-7,
+    "output_cost_per_token": 0.0000021,
+    "cache_read_input_token_cost": 7e-8
   },
   "mistral-medium": {
     "provider": "mistral",
@@ -1628,6 +1931,13 @@
     "output_cost_per_token": 0.00004,
     "cache_read_input_token_cost": 0.0000025
   },
+  "o3-deep-research-2025-06-26": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.00001,
+    "output_cost_per_token": 0.00004,
+    "cache_read_input_token_cost": 0.0000025
+  },
   "o3-mini": {
     "provider": "openai",
     "source": "litellm",
@@ -1675,7 +1985,20 @@
     "output_cost_per_token": 0.000008,
     "cache_read_input_token_cost": 5e-7
   },
+  "o4-mini-deep-research-2025-06-26": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.000008,
+    "cache_read_input_token_cost": 5e-7
+  },
   "omni-moderation-2024-09-26": {
+    "provider": "openai",
+    "source": "litellm",
+    "input_cost_per_token": 0,
+    "output_cost_per_token": 0
+  },
+  "omni-moderation-csam-latest": {
     "provider": "openai",
     "source": "litellm",
     "input_cost_per_token": 0,
@@ -1736,14 +2059,14 @@
     "provider": "mistral",
     "source": "litellm",
     "input_cost_per_token": 1e-7,
-    "output_cost_per_token": 4e-7,
+    "output_cost_per_token": 3e-7,
     "cache_read_input_token_cost": 1e-8
   },
   "voxtral-small-latest": {
     "provider": "mistral",
     "source": "litellm",
     "input_cost_per_token": 1e-7,
-    "output_cost_per_token": 4e-7,
+    "output_cost_per_token": 3e-7,
     "cache_read_input_token_cost": 1e-8
   },
   "zai-glm-5": {
@@ -1761,6 +2084,20 @@
     "cache_read_input_token_cost": 1.4e-7
   },
   "zai-glm-5-3": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 0.0000014,
+    "output_cost_per_token": 0.0000044,
+    "cache_read_input_token_cost": 1.4e-7
+  },
+  "zai-glm-5-3-flash": {
+    "provider": "mistral",
+    "source": "litellm",
+    "input_cost_per_token": 1.5e-7,
+    "output_cost_per_token": 5e-7,
+    "cache_read_input_token_cost": 3e-8
+  },
+  "zai-glm-5-4": {
     "provider": "mistral",
     "source": "litellm",
     "input_cost_per_token": 0.0000014,

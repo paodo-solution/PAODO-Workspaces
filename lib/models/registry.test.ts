@@ -42,7 +42,7 @@ describe("models catalog", () => {
     // Order matters for deepseek: the first entry is what a bare provider choice resolves to.
     expect(listModels("deepseek")).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
     expect(listModels("moonshot")).toContain("kimi-k3");
-    expect(listModels("mistral")).toEqual(["mistral-large-4"]);
+    expect(listModels("mistral")).toEqual(["mistral-5-nano", "mistral-5-flash", "mistral-large-4"]);
     expect(listModels("scaleway")).toEqual([
       "deepseek-v4-flash-0731",
       "deepseek-v4.1-flash-1017",
@@ -84,6 +84,9 @@ describe("models catalog", () => {
     expect(modelReasoningEfforts("moonshot", "kimi-k3")).toEqual(["low", "high", "max"]);
     // One binary choice: off or Mistral's supported high reasoning mode.
     expect(modelReasoningEfforts("mistral", "mistral-large-4")).toEqual(["none", "high"]);
+    // Mistral 5 always thinks: measured, the API rejects "none" and accepts only low|high|max.
+    expect(modelReasoningEfforts("mistral", "mistral-5-nano")).toEqual(["low", "high", "max"]);
+    expect(modelReasoningEfforts("mistral", "mistral-5-flash")).toEqual(["low", "high", "max"]);
   });
 
   // Per Anthropic's thinking table: only Opus 5.5 cannot run without thinking.

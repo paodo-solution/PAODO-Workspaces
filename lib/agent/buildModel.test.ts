@@ -278,6 +278,16 @@ describe("buildChatModel", () => {
     expect(m.modelKwargs?.reasoning_effort).toBe(expected);
   });
 
+  it.each([
+    ["mistral-5-nano", "low"],
+    ["mistral-5-flash", "max"],
+  ])("sends %s its reasoning level %s unchanged", (model, reasoningEffort) => {
+    const m = buildChatModel(
+      config({ provider: "mistral", model, reasoningEffort: reasoningEffort as never }),
+    ) as unknown as { modelKwargs?: Record<string, unknown> };
+    expect(m.modelKwargs?.reasoning_effort).toBe(reasoningEffort);
+  });
+
   it("offers the Mistral thinking checkbox on Large 4", () => {
     expect(modelReasoningEfforts("mistral", "mistral-large-4")).toEqual(["none", "high"]);
   });
