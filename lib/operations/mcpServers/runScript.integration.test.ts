@@ -332,6 +332,13 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
     expect(all.stdout.length).toBe(30_000);
   });
 
+  it("says the output is cut even when the script is stopped before its end", async () => {
+    const { all } = await sh("yes | head -c 5M; sleep 1; kill -9 $PPID");
+    expect(all.outcome).toBe("failed");
+    expect(all.stdout.length).toBe(30_000);
+    expect(all.stdoutBytes).toBeGreaterThan(30_000);
+  });
+
   it("caps the calls of one script", async () => {
     const { out, err } = await sh(`for i in $(seq 101); do mcp call math add '{"a":1,"b":1}'; done | wc -l`);
     expect(out).toBe("100");

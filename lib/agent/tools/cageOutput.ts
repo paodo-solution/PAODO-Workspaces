@@ -36,6 +36,12 @@ function looksBinary(buf: Buffer): boolean {
 
 export const shownText = (buf: Buffer): string => nulAsNewline(buf).text;
 
+// A stopped script's full size is unknown, so the total is left out when it would read the same as what is shown.
+function shownOf(shown: number, total: number): string {
+  const [part, whole] = [formatOutputBytes(shown), formatOutputBytes(total)];
+  return part === whole ? part : `${part} of ${whole}`;
+}
+
 /** The output, with a note wherever it is not shown whole. */
 export function cageOutputLines(result: CageOutput): string[] {
   const lines: string[] = [];
@@ -46,16 +52,15 @@ export function cageOutputLines(result: CageOutput): string[] {
     const out = nulAsNewline(result.stdout);
     if (out.text) lines.push(out.text.replace(/\n$/, ""));
     if (result.stdoutBytes > result.stdout.length) {
-      lines.push(
-        `[output truncated: first ${formatOutputBytes(result.stdout.length)} of ` +
-          `${formatOutputBytes(result.stdoutBytes)} shown]`,
-      );
+      lines.push(`[output truncated: first ${shownOf(result.stdout.length, result.stdoutBytes)} shown]`);
     }
     if (out.replaced > 0) lines.push(`[${out.replaced} null bytes shown as line breaks]`);
   }
   if (result.stderrBytes > 0) {
     const cut =
-      result.stderrBytes > result.stderr.length ? ` … (${formatOutputBytes(result.stderrBytes)} of stderr)` : "";
+      result.stderrBytes > result.stderr.length
+        ? ` … (first ${shownOf(result.stderr.length, result.stderrBytes)} shown)`
+        : "";
     lines.push(`[stderr]: ${shownText(result.stderr).trim()}${cut}`);
   }
   return lines;

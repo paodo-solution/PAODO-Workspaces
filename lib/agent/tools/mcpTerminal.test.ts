@@ -36,6 +36,13 @@ describe("formatMcpTerminalResult", () => {
     expect(classifyToolStatus(text)).toBe("error");
   });
 
+  it("says the output is cut, with its full size when the script ran to its end", () => {
+    const cut = (outcome: TerminalOutcome, stdoutBytes: number) =>
+      formatMcpTerminalResult({ ...result(outcome, 0, "a".repeat(30_000)), stdoutBytes });
+    expect(cut("exited", 5 * 1024 * 1024)).toContain("[output truncated: first 29.3KB of 5.0MB shown]");
+    expect(cut("timed_out", 30_001)).toContain("[output truncated: first 29.3KB shown]");
+  });
+
   it("says when the user stopped it", () => {
     expect(formatMcpTerminalResult(result("aborted", null, "begun"))).toBe("[killed] Stopped by user.\nbegun");
   });

@@ -81,8 +81,10 @@ function writeCatalog(catalog) {
   fs.chmodSync("${CATALOG_MOUNT}", 0o555);
 }
 
-// Past its ceiling a stream is counted, not carried: the app would only drop it.
-function forward(stream, name, limit) {
+// Past its ceiling a stream is counted, not carried: the app would only drop it. The one byte over tells the app
+// that there was more, since a script stopped before its end never sends its count.
+function forward(stream, name, ceiling) {
+  const limit = ceiling + 1;
   let total = 0;
   stream.on("data", (chunk) => {
     if (total < limit) send({ type: "output", stream: name, data: chunk.subarray(0, limit - total).toString("base64") });
