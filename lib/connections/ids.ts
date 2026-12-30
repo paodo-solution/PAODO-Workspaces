@@ -3,9 +3,10 @@
 const PREFIX = {
   link: "link_",
   call: "call_",
+  mcp: "mcp_",
 } as const;
 
-/** `link` is a drive↔workspace link; `call` is a one-way agent call between workspaces. */
+/** `link` joins a drive and a workspace, `mcp` an MCP server and a workspace; `call` is a one-way agent call. */
 export type ConnectionKind = keyof typeof PREFIX;
 
 const KINDS = Object.keys(PREFIX) as ConnectionKind[];

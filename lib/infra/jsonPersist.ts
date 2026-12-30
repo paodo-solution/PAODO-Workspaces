@@ -12,6 +12,17 @@ export function atomicSaveJson(filePath: string, data: unknown): void {
   renameSync(tmp, filePath);
 }
 
+// Reads a JSON list, [] only when the file is missing. An unreadable one throws: read as empty, the next save
+// would overwrite it and lose every entry.
+export function readJsonList<T>(filePath: string): T[] {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf-8")) as T[];
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+}
+
 // Reads JSON or returns `fallback` if missing or corrupt; stores needing to tell those apart read their own.
 export function readJson<T>(filePath: string, fallback: T): T {
   try {

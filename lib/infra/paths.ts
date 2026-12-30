@@ -26,6 +26,9 @@ export const driveContentSubpath = (driveId: string): string => `.drives/${drive
 /** The MCP server registry, and the root holding each server's files in one `<id>/` subdir. */
 export const mcpServersRegistryFile = (root: string = WORKSPACES_ROOT): string => path.join(root, ".mcp-servers.json");
 export const mcpServersContentDir = (root: string = WORKSPACES_ROOT): string => path.join(root, ".mcp-servers");
+/** Which workspaces each MCP server is linked to. */
+export const mcpServerConnectionsFile = (root: string = WORKSPACES_ROOT): string =>
+  path.join(root, ".mcp-server-connections.json");
 
 /** Durable `/home/dev` for one workspace. Relative form is what the volume-subpath mount needs. */
 export const workspaceHomeSubpath = (workspaceId: string): string => `${HOMES_DIR_NAME}/${workspaceId}`;

@@ -4,6 +4,7 @@ import { rm } from "fs/promises";
 import path from "path";
 import { deleteWorkspaceConversations } from "@/lib/conversations/store";
 import { disconnectWorkspace } from "@/lib/drives/store";
+import { disconnectWorkspace as disconnectWorkspaceFromMcpServers } from "@/lib/mcpServers/connections";
 import { removeWorkspaceFromGraph } from "@/lib/agent/graph";
 import type { WorkspaceDeleteDeps, WorkspaceDeleteStage } from "@/lib/operations/workspace/delete";
 import { createAuditLogger, createLogger } from "./logger";
@@ -38,6 +39,7 @@ export function workspaceDeleteDeps(): WorkspaceDeleteDeps {
     deriveWorkspaceDir: (id) => path.join(WORKSPACES_ROOT, id),
     cleanupGroups: [
       [stage("drive_connections", ({ id }) => disconnectWorkspace(id))],
+      [stage("mcp_server_connections", ({ id }) => disconnectWorkspaceFromMcpServers(id))],
       [stage("agent_graph", ({ id }) => removeWorkspaceFromGraph(id))],
       [stage("credentials", ({ id }) => removeWorkspaceCredentials(id))],
       [

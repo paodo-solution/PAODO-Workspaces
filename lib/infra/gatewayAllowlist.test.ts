@@ -68,6 +68,7 @@ const PATHS = [
   `/api/drives/${ID}/files/download`,
   // MCP servers have no CLI yet, so the whole collection must stay UI-only.
   "/api/mcp-servers",
+  "/api/mcp-server-connections",
   `/api/mcp-servers/${ID}`,
   `/api/mcp-servers/${ID}/files`,
   `/api/mcp-servers/${ID}/files/content`,
