@@ -1,6 +1,7 @@
 // Structured agent-to-agent calls: one function enforcing both sides of a skill contract and running
 // the callee between them. Same Node process — an ordinary call, no HTTP, no serialization.
-import Ajv, { type ErrorObject, type ValidateFunction } from "ajv";
+import Ajv, { type ValidateFunction } from "ajv";
+import { formatSchemaErrors } from "@/lib/jsonSchema/formatErrors";
 import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { canCall } from "@/lib/agent/graph";
 import { TERMINAL_PROVIDER_CODES } from "../providerFailure";
@@ -52,28 +53,6 @@ export interface ExecuteSkillOptions {
   // mid-call.
   onConversationStart?: (conversationId: string) => void;
   outputMaxRetries?: number;
-}
-
-function formatAjvErrors(errors: ErrorObject[] | null | undefined): string {
-  if (!errors?.length) return "does not match the schema";
-  return errors
-    .map((e) => {
-      const parent = e.instancePath.replace(/^\//, "").replace(/\//g, ".");
-      if (e.keyword === "required") {
-        const missing = (e.params as { missingProperty: string }).missingProperty;
-        const field = parent ? `${parent}.${missing}` : missing;
-        return `field '${field}' is required`;
-      }
-      if (e.keyword === "enum") {
-        const allowed = (e.params as { allowedValues: unknown[] }).allowedValues
-          .map((value) => JSON.stringify(value))
-          .join(", ");
-        return parent ? `field '${parent}' must be one of: ${allowed}` : `value must be one of: ${allowed}`;
-      }
-      const field = parent;
-      return field ? `field '${field}' ${e.message}` : `value ${e.message}`;
-    })
-    .join("; ");
 }
 
 // strict:false tolerates loosely-written user schemas (skills are authored by humans in the
@@ -208,7 +187,7 @@ export async function executeSkill(
     return {
       state: "failed",
       code: "INPUT_VALIDATION_ERROR",
-      message: `Invalid args for ${skillId}: ${formatAjvErrors(validateInput.errors)}.`,
+      message: `Invalid args for ${skillId}: ${formatSchemaErrors(validateInput.errors)}.`,
     };
   }
 
@@ -347,7 +326,7 @@ ${buildStructuredResponderBlock(skill)}`;
         elog.debug({ attempt }, "skill call completed");
         return { state: "completed", output: parsed.value, conversationId: conv.id };
       }
-      lastError = parsed.ok ? formatAjvErrors(validateOutput.errors) : parsed.error;
+      lastError = parsed.ok ? formatSchemaErrors(validateOutput.errors) : parsed.error;
       elog.warn({ attempt, validationError: lastError }, "skill output invalid");
       input = `Your response is not valid: ${lastError}. Reply with a single corrected JSON object matching the output schema — no prose, no fences.`;
     }

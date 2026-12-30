@@ -8,6 +8,10 @@ import tar from "tar-stream";
 import { buffer } from "stream/consumers";
 import { EXAMPLE_TOOL } from "@/lib/mcpServers/requirements";
 
+// The cage that loads run.ts to list its functions; what it sees is the folder as it would be saved.
+const openCage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/infra/docker/defaultMcpServerSandbox", () => ({ defaultMcpServerSandbox: { open: openCage } }));
+
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-servers-test-"));
 const REGISTRY = path.join(ROOT, ".mcp-servers.json");
 afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -23,6 +27,8 @@ beforeEach(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(ROOT, { recursive: true });
   vi.stubEnv("WORKSPACES_ROOT", ROOT);
+  openCage.mockReset();
+  openCage.mockResolvedValue({ functions: new Set([EXAMPLE_TOOL.name]), close: async () => {} });
   vi.resetModules();
   [collection, member, files, content, transfer] = await Promise.all([
     import("./route"),
@@ -143,11 +149,14 @@ describe("the tools of an MCP server", () => {
   it("lists what tools.json declares, in its order", async () => {
     const { id } = await created("crm");
     expect(await (await read(id)).json()).toMatchObject({ tools: [] });
-    const tools = [{ name: "send", description: "Sends.", inputSchema: { type: "object" } }, { name: "find" }];
+    const tools = [
+      { name: "send", title: "Send", description: "Sends.", inputSchema: { type: "object" } },
+      { name: "find" },
+    ];
     fs.writeFileSync(fileOf(id, "tools.json"), JSON.stringify({ tools }));
     expect((await (await read(id)).json()).tools).toEqual([
-      { name: "send", description: "Sends." },
-      { name: "find", description: "" },
+      { name: "send", title: "Send" },
+      { name: "find", title: "" },
     ]);
   });
 
@@ -216,6 +225,42 @@ describe("saving an MCP server's files", () => {
     expect(snapshot(id)).toEqual(before);
     expect(fs.existsSync(fileOf(id, "lib"))).toBe(false);
     expect(fs.readdirSync(path.join(ROOT, ".mcp-servers"))).toEqual([id]);
+  });
+
+  it("saves nothing when a tool has no function in run.ts, or run.ts does not load", async () => {
+    const { id } = await created("crm");
+    const before = snapshot(id);
+    const complete = { "mcp-server.json": instructions, "tools.json": { tools: [EXAMPLE_TOOL] }, "run.ts": run };
+    const { McpServerOpenError } = await import("@/lib/infra/docker/mcpServerSandbox");
+
+    openCage.mockResolvedValue({ functions: new Set(["other"]), close: async () => {} });
+    const missing = await save(id, complete);
+    expect(missing.status).toBe(400);
+    expect((await missing.json()).details.problems).toEqual(['run.ts: tools has no function named "days_between"']);
+
+    openCage.mockRejectedValue(new McpServerOpenError("load_failed", "Unexpected token"));
+    const broken = await save(id, complete);
+    expect((await broken.json()).details.problems).toEqual(["run.ts: cannot be loaded: Unexpected token"]);
+
+    openCage.mockRejectedValue(new McpServerOpenError("busy", "busy"));
+    expect((await save(id, complete)).status).toBe(503);
+    expect(snapshot(id)).toEqual(before);
+    expect(fs.readdirSync(path.join(ROOT, ".mcp-servers"))).toEqual([id]);
+  });
+
+  it("loads the code as it would be once saved: new files over the ones already there", async () => {
+    const { id } = await created("crm");
+    fs.mkdirSync(fileOf(id, "lib"));
+    fs.writeFileSync(fileOf(id, "lib/kept.ts"), "kept");
+    let seen: string[] = [];
+    openCage.mockImplementation(async (folder: string) => {
+      expect(folder).not.toBe(id);
+      seen = ["run.ts", "lib/kept.ts", "lib/new.ts"].map((name) => fs.readFileSync(fileOf(folder, name), "utf-8"));
+      return { functions: new Set([EXAMPLE_TOOL.name]), close: async () => {} };
+    });
+    const files = { "mcp-server.json": instructions, "tools.json": { tools: [EXAMPLE_TOOL] }, "run.ts": run };
+    expect((await save(id, { ...files, "lib/new.ts": "new" })).status).toBe(200);
+    expect(seen).toEqual([run, "kept", "new"]);
   });
 
   it("judges the files sent together with those already there", async () => {

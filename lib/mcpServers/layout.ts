@@ -11,3 +11,5 @@ export const REQUIRED_FILES = [SERVER_FILE, TOOLS_FILE, RUN_FILE] as const;
 
 /** Instructions go into the prompt of every agent connected to the server. */
 export const MAX_INSTRUCTIONS_LENGTH = 4_000;
+/** So does each tool's title; its description is only read on demand. */
+export const MAX_TITLE_LENGTH = 100;

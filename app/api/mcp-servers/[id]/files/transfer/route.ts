@@ -5,8 +5,9 @@ export const runtime = "nodejs";
 import { type NextRequest, NextResponse } from "next/server";
 import { putFileTransfer } from "@/lib/api/fileTransferRoutes";
 import { rateLimited, requireMcpServer } from "@/lib/api/guards";
-import { requireCompleteFiles } from "@/lib/mcpServers/requirements";
+import { defaultMcpServerSandbox } from "@/lib/infra/docker/defaultMcpServerSandbox";
 import { mcpServerDir } from "@/lib/mcpServers/store";
+import { checkServerFiles } from "@/lib/operations/mcpServers/checkFiles";
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -18,6 +19,6 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   return putFileTransfer(req, {
     dir: mcpServerDir(id),
     logContext: { mcpServerId: id, route: "mcp-server-files/transfer" },
-    checkTransfer: requireCompleteFiles,
+    checkTransfer: checkServerFiles(defaultMcpServerSandbox),
   });
 }

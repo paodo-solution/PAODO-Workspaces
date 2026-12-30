@@ -38,6 +38,7 @@ gateway separate. Remaining threats:
 - `cap_drop: ALL` + `no-new-privileges:true` on the app container
 - `no-new-privileges:true` on every workspace container — setuid/setgid binaries cannot escalate privileges
 - Shared drives are read-only for agents unless the drive is marked writable; the UI, API and CLI always write. `drive_terminal` runs each command in a throwaway container with that drive at `/drive` (`readonly` on the mount, so the kernel enforces it, not the app), `--network none`, a read-only root, uid 1000, no capabilities, `no-new-privileges` and a seccomp profile that refuses `link`, `linkat`, `symlink` and `symlinkat`. The caller's workspace is mounted at `/workspace` only in `pull` (writable, drive read-only) and `push` (read-only); nothing else of the host is
+- An MCP server's code (`run.ts`) runs in a throwaway container with the same isolation (`lib/infra/docker/cage.ts`), never in the app or in a workspace. It sees its own folder at `/server`, read-only, and nothing else: no network, no key, no other server, no workspace. The app checks arguments and answers against `tools.json` itself, since that code could write anything on the stream; a caller gets the tool's error message, never the container's output or the server's paths
 
 **Container limits**
 
@@ -45,6 +46,7 @@ gateway separate. Remaining threats:
 - Memory/CPU caps per workspace container (`CONTAINER_MEMORY`, `CONTAINER_CPUS`)
 - Process/thread cap per workspace container (`CONTAINER_PIDS_LIMIT`, default 512) — a fork bomb exhausts only its own container, never the host's PIDs
 - `pids_limit` on the app and credential-proxy containers as well
+- MCP server containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 60s per tool call, 1MB per answer; at most `MCP_SERVER_MAX_CONCURRENT` (default 8) at once, a call waiting up to 30s for a free one. A call over its time stops the whole container. Orphans are removed at boot
 - `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp` (a command that fills it is told so, not that the disk is full), 60s per command; a call stopped or overdue kills its `docker run` client at once, so a cage Docker has not started never starts, then removes the cage by name before its slot is freed; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
 - Containers auto-stop after a 2 min idle window once no run is active and no background task is live
 

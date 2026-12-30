@@ -1,0 +1,117 @@
+// Calling a tool, with a real server folder and a fake cage: what is refused before any code runs, and what the
+// agent is told when something goes wrong.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { McpServerOpenError, type OpenFailure, type ToolOutcome } from "@/lib/infra/docker/mcpServerSandbox";
+import { EXAMPLE_TOOL } from "@/lib/mcpServers/requirements";
+
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-call-test-"));
+afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+
+let callTool: typeof import("./callTool").callTool;
+let serverId: string;
+
+beforeAll(async () => {
+  vi.stubEnv("WORKSPACES_ROOT", ROOT);
+  vi.resetModules();
+  ({ callTool } = await import("./callTool"));
+  const { createMcpServer, mcpServerDir } = await import("@/lib/mcpServers/store");
+  serverId = createMcpServer("dates").id;
+  const broken = { ...EXAMPLE_TOOL, name: "broken", inputSchema: { type: "nope" } };
+  const slowSchema = { type: "object", properties: { a: { type: "string", pattern: "^(a+)+$" } } };
+  const slow = { ...EXAMPLE_TOOL, name: "slow_pattern", inputSchema: slowSchema };
+  const tools = [EXAMPLE_TOOL, broken, slow, { name: "by_hand" }];
+  fs.writeFileSync(path.join(mcpServerDir(serverId), "tools.json"), JSON.stringify({ tools }));
+});
+
+const run = vi.fn<(tool: string, args: unknown) => Promise<ToolOutcome>>();
+const close = vi.fn(async () => {});
+const open = vi.fn();
+beforeEach(() => {
+  vi.clearAllMocks();
+  open.mockImplementation(async () => ({ functions: new Set(["days_between"]), alive: true, call: run, close }));
+});
+
+const args = { from: "2026-01-01", to: "2026-12-31" };
+const call = (tool = "days_between", input: unknown = args, id = serverId) =>
+  callTool({ serverId: id, tool, args: input }, { open });
+
+describe("callTool", () => {
+  it("answers with the tool's result, and closes its cage", async () => {
+    run.mockResolvedValue({ outcome: "result", result: { days: 364 } });
+    expect(await call()).toEqual({ days: 364 });
+    expect(open).toHaveBeenCalledWith(serverId, undefined);
+    expect(run).toHaveBeenCalledWith("days_between", args);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no cage for a call that cannot work", async () => {
+    await expect(call("days_between", args, "nope")).rejects.toMatchObject({ reason: "unknown_server" });
+    for (const tool of ["nope", "by_hand", "constructor"]) {
+      await expect(call(tool)).rejects.toMatchObject({ reason: "unknown_tool" });
+    }
+    await expect(call("broken")).rejects.toMatchObject({ reason: "unavailable" });
+    for (const wrong of [{}, null, "x", { from: 1, to: "2026-01-01" }]) {
+      await expect(call("days_between", wrong)).rejects.toMatchObject({ reason: "invalid_arguments" });
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a pattern that would freeze the app", async () => {
+    const started = Date.now();
+    await expect(call("slow_pattern", { a: `${"a".repeat(50)}!` })).rejects.toMatchObject({ reason: "unavailable" });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("tells what the arguments should be", async () => {
+    await expect(call("days_between", { from: "2026-01-01" })).rejects.toThrow(
+      /field 'to' is required\. Expected: \{"type":"object".*YYYY-MM-DD/,
+    );
+  });
+
+  it("passes the tool's own error on, without where its files are", async () => {
+    run.mockResolvedValue({ outcome: "error", error: "ENOENT: no such file, open '/server/data/x.json'" });
+    await expect(call()).rejects.toMatchObject({
+      reason: "tool_failed",
+      message: "ENOENT: no such file, open 'data/x.json'",
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an answer other than the one the tool promises", async () => {
+    run.mockResolvedValue({ outcome: "result", result: { days: "many" } });
+    await expect(call()).rejects.toMatchObject({ reason: "invalid_answer" });
+  });
+
+  it("says the tool may have done part of its work when it did not finish", async () => {
+    for (const outcome of ["interrupted", "out_of_memory"] as const) {
+      run.mockResolvedValue({ outcome });
+      await expect(call()).rejects.toThrow(/may have done part of its work/);
+    }
+    run.mockResolvedValue({ outcome: "timed_out" });
+    await expect(call()).rejects.toMatchObject({ reason: "timed_out" });
+  });
+
+  it("refuses a tool without its function", async () => {
+    open.mockResolvedValue({ functions: new Set(), alive: true, call: run, close });
+    await expect(call()).rejects.toMatchObject({ reason: "unavailable" });
+    expect(run).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[OpenFailure, string]>([
+    ["busy", "busy"],
+    ["aborted", "aborted"],
+    ["not_started", "unavailable"],
+    ["load_failed", "unavailable"],
+    ["load_timed_out", "unavailable"],
+  ])("keeps the server's code out of the message when it does not open: %s", async (reason, expected) => {
+    open.mockRejectedValue(new McpServerOpenError(reason, "SyntaxError in /server/run.ts"));
+    const failure = (await call().catch((err: unknown) => err)) as { reason: string; message: string };
+    expect(failure.reason).toBe(expected);
+    expect(failure.message).not.toMatch(/SyntaxError|\/server/);
+  });
+});

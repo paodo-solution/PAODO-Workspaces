@@ -7,6 +7,9 @@ export const APP_PIDS_LIMIT = 1024;
 /** 16 drive_terminal cages × 256MB each: 4GB at worst, so a smaller host lowers it. */
 export const DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT = 16;
 
+/** 8 MCP server cages × 256MB each: 2GB at worst. */
+export const DEFAULT_MCP_SERVER_MAX_CONCURRENT = 8;
+
 export interface CapacityProfile {
   appMemoryLimit: string;
   appCpus: string;
@@ -16,6 +19,8 @@ export interface CapacityProfile {
   workspacePidsLimit: string;
   /** drive_terminal cages running at once across the app; past it a call waits, then fails. */
   driveTerminalMaxConcurrent: number;
+  /** MCP server cages running at once across the app; past it a call waits, then fails. */
+  mcpServerMaxConcurrent: number;
 }
 
 const configured = (value: string | undefined, fallback: string): string => value?.trim() || fallback;
@@ -42,6 +47,7 @@ export function readCapacityProfile(env: CapacityEnvironment = process.env): Cap
       env.DRIVE_TERMINAL_MAX_CONCURRENT,
       DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
     ),
+    mcpServerMaxConcurrent: configuredCount(env.MCP_SERVER_MAX_CONCURRENT, DEFAULT_MCP_SERVER_MAX_CONCURRENT),
   };
 }
 

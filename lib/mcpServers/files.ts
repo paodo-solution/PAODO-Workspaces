@@ -26,10 +26,10 @@ export function writeInitialFiles(dir: string): void {
   for (const [name, content] of Object.entries(INITIAL_FILES)) fs.writeFileSync(path.join(dir, name), content);
 }
 
-/** What the UI lists of a tool. Its full definition is in tools.json. */
+/** What the UI lists of a tool: its title, as descriptions can be long. Its full definition is in tools.json. */
 export interface ToolSummary {
   name: string;
-  description: string;
+  title: string;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -60,9 +60,25 @@ export async function readTools(dir: string): Promise<ToolSummary[] | null> {
   const summaries: ToolSummary[] = [];
   for (const tool of tools as unknown[]) {
     if (!isObject(tool) || typeof tool.name !== "string" || !tool.name) return null;
-    summaries.push({ name: tool.name, description: typeof tool.description === "string" ? tool.description : "" });
+    summaries.push({ name: tool.name, title: typeof tool.title === "string" ? tool.title : "" });
   }
   return summaries;
+}
+
+/** What it takes to call a tool. */
+export interface ToolDefinition {
+  name: string;
+  inputSchema: Record<string, unknown>;
+  outputSchema: Record<string, unknown>;
+}
+
+/** One declared tool, or null when there is none by that name or it has no schemas. */
+export async function readToolDefinition(dir: string, name: string): Promise<ToolDefinition | null> {
+  const tools = (await readJsonFile(dir, TOOLS_FILE))?.tools;
+  if (!Array.isArray(tools)) return null;
+  const tool = (tools as unknown[]).filter(isObject).find((candidate) => candidate.name === name);
+  if (!tool || !isObject(tool.inputSchema) || !isObject(tool.outputSchema)) return null;
+  return { name, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema };
 }
 
 /** Keeps the file's other fields. Refuses a broken file rather than erasing what someone wrote in it. */

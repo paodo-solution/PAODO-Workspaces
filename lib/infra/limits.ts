@@ -89,6 +89,29 @@ export const DRIVE_TERMINAL_SLOT_WAIT_MS = 30_000;
 /** How often a cage on a writable drive checks the disk still keeps RESERVED_FREE_BYTES free. */
 export const DRIVE_TERMINAL_DISK_POLL_MS = 1_000;
 
+// ---- MCP servers — lib/infra/docker/mcpServerSandbox.ts ----
+
+export const MCP_SERVER_MEMORY = "256m";
+export const MCP_SERVER_CPUS = "0.5";
+export const MCP_SERVER_PIDS = 128;
+export const MCP_SERVER_TMP_SIZE = "64m";
+/** Loading run.ts, the cage's own start included. */
+export const MCP_SERVER_LOAD_TIMEOUT_MS = 30_000;
+/** One call. Long enough for a slow outside service, once tools can reach one. */
+export const MCP_TOOL_TIMEOUT_MS = 60_000;
+// Backstop inside the cage, for one the app lost track of: longer than any session, which the app ends itself.
+export const MCP_SERVER_MAX_LIFETIME_S = 10 * 60;
+export const MCP_SERVER_TERM_GRACE_S = 5;
+/** How long a closed cage may take to leave on its own before it is killed. */
+export const MCP_SERVER_CLOSE_GRACE_MS = 1_000;
+/** How long a call waits for a free cage before failing. */
+export const MCP_SERVER_SLOT_WAIT_MS = 30_000;
+/** One answer, as JSON. The app holds it whole to check it. */
+export const MCP_TOOL_MAX_RESULT_BYTES = 1024 * 1024;
+export const MCP_TOOL_MAX_ERROR_CHARS = 2_000;
+/** Checking one value against a tool's schema, which blocks the app while it runs. It takes about 1ms. */
+export const MCP_SCHEMA_CHECK_TIMEOUT_MS = 500;
+
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----
 
 // Backlog after which a socket gets no more output. The panel keeps 500 lines, so dropped output was

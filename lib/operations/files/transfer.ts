@@ -53,8 +53,16 @@ export interface PutTransferReceipt {
   ignored: string[];
 }
 
-/** Judges a transfer before it is applied. `read` gives a file as the transfer would leave it, null if absent. */
-export type TransferCheck = (read: (relPath: string) => Promise<Buffer | null>) => Promise<void>;
+/** The destination as a transfer would leave it, before anything is applied. */
+export interface TransferPreview {
+  /** One file, or null when there is none. */
+  read(relPath: string): Promise<Buffer | null>;
+  /** The whole tree, into a folder that does not exist yet. */
+  copyTo(dir: string): Promise<void>;
+}
+
+/** Refuses a transfer by throwing. */
+export type TransferCheck = (after: TransferPreview) => Promise<void>;
 
 export class TransferApplyError extends Error {
   constructor(
@@ -414,11 +422,22 @@ export async function putTransfer(
       return a.targetRel.split("/").length - b.targetRel.split("/").length;
     });
 
-    await options.check?.(async (relPath) => {
-      const sent = planned.find((item) => item.type === "file" && item.targetRel === relPath);
-      if (sent) return fs.readFile(sent.hostPath);
-      if ((await fileSystemCall(relPath, () => existingType(rootDir, relPath), "read")) !== "file") return null;
-      return fileSystemCall(relPath, () => readFile(rootDir, relPath), "read");
+    await options.check?.({
+      read: async (relPath) => {
+        const sent = planned.find((item) => item.type === "file" && item.targetRel === relPath);
+        if (sent) return fs.readFile(sent.hostPath);
+        if ((await fileSystemCall(relPath, () => existingType(rootDir, relPath), "read")) !== "file") return null;
+        return fileSystemCall(relPath, () => readFile(rootDir, relPath), "read");
+      },
+      // Links are copied as links. The preflight above refused every path that goes through one.
+      copyTo: async (dir) => {
+        await fs.cp(root, dir, { recursive: true, verbatimSymlinks: true });
+        for (const item of planned) {
+          const target = path.join(dir, item.targetRel);
+          await fs.mkdir(item.type === "directory" ? target : path.dirname(target), { recursive: true });
+          if (item.type === "file") await fs.copyFile(item.hostPath, target);
+        }
+      },
     });
     await options.beforeApply?.();
 

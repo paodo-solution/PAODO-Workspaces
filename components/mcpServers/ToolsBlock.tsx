@@ -30,11 +30,11 @@ function ToolList({ tools }: { tools: McpServerDetails["tools"] }) {
   if (tools.length === 0) return <p className="m-0 text-ms text-text-3">No tools yet</p>;
   return (
     <ul className="m-0 p-0 list-none flex flex-col gap-2">
-      {tools.map(({ name, description }, index) => (
+      {tools.map(({ name, title }, index) => (
         // A file written by hand can declare a name twice; the push will refuse it, the page just shows it.
         <li key={`${index}-${name}`} className="border border-border rounded bg-bg p-[8px_12px]">
           <div className="font-mono text-ms text-text break-words">{name}</div>
-          {description && <p className="m-0 text-xs text-text-2 leading-[1.5] line-clamp-2">{description}</p>}
+          {title && <p className="m-0 text-xs text-text-2 leading-[1.5] line-clamp-2">{title}</p>}
         </li>
       ))}
     </ul>

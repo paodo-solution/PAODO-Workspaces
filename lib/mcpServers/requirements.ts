@@ -1,9 +1,8 @@
 // What PAODO requires of an MCP server's files before saving them: stricter than the MCP standard, so an agent
 // always gets complete tools. Every problem is reported at once, for whoever writes the files to fix in one go.
-import Ajv2020 from "ajv/dist/2020";
-import draft7 from "ajv/dist/refs/json-schema-draft-07.json";
 import { AppError } from "../errors/appError";
-import { MAX_INSTRUCTIONS_LENGTH, REQUIRED_FILES, SERVER_FILE, TOOLS_FILE } from "./layout";
+import { MAX_INSTRUCTIONS_LENGTH, MAX_TITLE_LENGTH, REQUIRED_FILES, SERVER_FILE, TOOLS_FILE } from "./layout";
+import { compileToolSchema } from "./schema";
 
 type JsonObject = Record<string, unknown>;
 
@@ -64,12 +63,10 @@ function untypedValues(schema: unknown, path: string): string[] {
   return problems;
 }
 
-/** Why the schema itself is broken, or null. The 2020-12 dialect is MCP's default; draft-07 is common too. */
+/** Why the schema itself is broken, or null. */
 function invalidSchema(schema: JsonObject): string | null {
   try {
-    const ajv = new Ajv2020({ strict: false, logger: false });
-    ajv.addMetaSchema(draft7);
-    ajv.compile(schema);
+    compileToolSchema(schema);
     return null;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
@@ -99,6 +96,12 @@ function toolProblems(tool: unknown, index: number, seen: Set<string>): string[]
   } else if (seen.has(name)) problems.push("name is already used by another tool");
   else seen.add(name);
   for (const field of ["title", "description"]) if (isBlank(tool[field])) problems.push(`${field} is missing`);
+  if (typeof tool.title === "string") {
+    if (tool.title.length > MAX_TITLE_LENGTH) {
+      problems.push(`title cannot exceed ${MAX_TITLE_LENGTH} characters. Details go in description`);
+    }
+    if (/[\r\n]/.test(tool.title.trim())) problems.push("title must be on one line");
+  }
   problems.push(...schemaProblems(tool, "inputSchema"), ...schemaProblems(tool, "outputSchema"));
   const label = typeof name === "string" && name ? JSON.stringify(name.slice(0, 128)) : String(index + 1);
   return problems.map((problem) => `${TOOLS_FILE}: tool ${label}: ${problem}`);
@@ -114,8 +117,9 @@ function instructionsProblems(server: JsonObject, hasTools: boolean): string[] {
   return hasTools && isBlank(instructions) ? [`${SERVER_FILE}: instructions is missing`] : [];
 }
 
-/** Throws one refusal listing everything missing. `read` gives a file as it would be once saved, null if absent. */
-export async function requireCompleteFiles(read: (file: string) => Promise<Buffer | null>): Promise<void> {
+// Throws one refusal listing everything missing, or answers the tools' names. `read` gives a file as it would be
+// once saved, null if absent.
+export async function requireCompleteFiles(read: (file: string) => Promise<Buffer | null>): Promise<string[]> {
   const problems: string[] = [];
   const contents = new Map<string, Buffer>();
   for (const file of REQUIRED_FILES) {
@@ -136,9 +140,11 @@ export async function requireCompleteFiles(read: (file: string) => Promise<Buffe
   if (server) problems.push(...instructionsProblems(server, tools.length > 0));
 
   if (problems.length) throw incompleteFiles(problems);
+  return [...seen];
 }
 
-function incompleteFiles(problems: string[]): AppError {
+/** The refusal for files that cannot be saved, with every problem and a complete tool as an example. */
+export function incompleteFiles(problems: string[]): AppError {
   const shown = problems.slice(0, MAX_REPORTED_PROBLEMS).map((problem) => `- ${problem}`);
   if (problems.length > shown.length) shown.push(`- and ${problems.length - shown.length} more`);
   return new AppError("MCP_SERVER_FILES_INVALID", `Nothing was saved. To fix:\n${shown.join("\n")}`, {

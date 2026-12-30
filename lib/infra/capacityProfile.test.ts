@@ -4,6 +4,7 @@ import {
   DEFAULT_APP_CPUS,
   DEFAULT_APP_MEMORY_LIMIT,
   DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
+  DEFAULT_MCP_SERVER_MAX_CONCURRENT,
   DEFAULT_WORKSPACE_CPUS,
   DEFAULT_WORKSPACE_MEMORY_LIMIT,
   DEFAULT_WORKSPACE_PIDS_LIMIT,
@@ -20,6 +21,7 @@ describe("capacity profile", () => {
       workspaceCpus: DEFAULT_WORKSPACE_CPUS,
       workspacePidsLimit: DEFAULT_WORKSPACE_PIDS_LIMIT,
       driveTerminalMaxConcurrent: DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
+      mcpServerMaxConcurrent: DEFAULT_MCP_SERVER_MAX_CONCURRENT,
     });
   });
 
@@ -32,6 +34,7 @@ describe("capacity profile", () => {
         CONTAINER_CPUS: "0.75",
         CONTAINER_PIDS_LIMIT: "256",
         DRIVE_TERMINAL_MAX_CONCURRENT: "4",
+        MCP_SERVER_MAX_CONCURRENT: "2",
       }),
     ).toEqual({
       appMemoryLimit: "3g",
@@ -41,6 +44,7 @@ describe("capacity profile", () => {
       workspaceCpus: "0.75",
       workspacePidsLimit: "256",
       driveTerminalMaxConcurrent: 4,
+      mcpServerMaxConcurrent: 2,
     });
 
     expect(readCapacityProfile({ APP_MEMORY_LIMIT: "  " }).appMemoryLimit).toBe(DEFAULT_APP_MEMORY_LIMIT);

@@ -59,6 +59,15 @@ describe("requireCompleteFiles", () => {
     expect(await ofTools(null)).toEqual(["tools.json: tool 1 must be a JSON object"]);
   });
 
+  it("keeps titles short, as they go into every connected agent's context", async () => {
+    expect(await ofTool({ title: "a".repeat(100) })).toEqual([]);
+    expect(await ofTool({ title: "a".repeat(101) })).toEqual([
+      "title cannot exceed 100 characters. Details go in description",
+    ]);
+    expect(await ofTool({ title: "One\ntwo" })).toEqual(["title must be on one line"]);
+    expect(await ofTool({ description: "a".repeat(5_000) })).toEqual([]);
+  });
+
   it("requires a usable name, unique in the server", async () => {
     expect((await ofTools({ ...EXAMPLE_TOOL, name: undefined }))[0]).toBe("tools.json: tool 1: name is missing");
     for (const name of ["a b", "a/b", "..", ".x", "-x", "é", "a".repeat(129)]) {
