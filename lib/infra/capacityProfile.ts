@@ -7,11 +7,11 @@ export const APP_PIDS_LIMIT = 1024;
 /** 16 drive_terminal cages × 256MB each: 4GB at worst, so a smaller host lowers it. */
 export const DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT = 16;
 
-/** 8 MCP server cages × 256MB each: 2GB at worst. */
-export const DEFAULT_MCP_SERVER_MAX_CONCURRENT = 8;
+/** Two per MCP terminal, as a script keeps each server it calls. About 30MB each at rest; 8GB at worst for 32. */
+export const DEFAULT_MCP_SERVER_MAX_CONCURRENT = 32;
 
-/** 8 MCP terminals × 256MB each: 2GB at worst, beside the servers they call. */
-export const DEFAULT_MCP_TERMINAL_MAX_CONCURRENT = 8;
+/** 16 MCP terminals × 256MB each: 4GB at worst, beside the servers they call. */
+export const DEFAULT_MCP_TERMINAL_MAX_CONCURRENT = 16;
 
 export interface CapacityProfile {
   appMemoryLimit: string;
