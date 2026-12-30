@@ -2,17 +2,20 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import DescriptionBlock from "@/components/home/DescriptionBlock";
 import ApiAccessBlock from "@/components/home/ApiAccessBlock";
 import AgentLoopBlock from "@/components/home/AgentLoopBlock";
 import ModelBlock from "@/components/home/ModelBlock";
 import EnvVarsBlock from "@/components/home/EnvVarsBlock";
 import McpBlock from "@/components/home/McpBlock";
 import InternetAccessBlock from "@/components/home/InternetAccessBlock";
-import ConfirmDeleteModal from "@/components/home/ConfirmDeleteModal";
-import TopBar from "@/components/layout/TopBar";
+import EditableText from "@/components/items/EditableText";
+import ItemHeader from "@/components/items/ItemHeader";
+import ItemSidebar, { EmptyList } from "@/components/items/ItemSidebar";
+import ItemsLayout, { NoSelection, SectionTitle } from "@/components/items/ItemsLayout";
+import OpenItemButton from "@/components/items/OpenItemButton";
 import { AsyncState } from "@/components/shared/AsyncState";
 import { Spinner } from "@/components/shared/Spinner";
+import { formatDate } from "@/lib/client/formatDate";
 import { useWorkspaces } from "@/lib/client/hooks/useWorkspaces";
 import { useWorkspaceDescription } from "@/lib/client/hooks/useWorkspaceDescription";
 import { useWorkspaceInternetAccess } from "@/lib/client/hooks/useWorkspaceInternetAccess";
@@ -20,14 +23,7 @@ import { useWorkspaceDetails } from "@/lib/client/hooks/useWorkspaceDetails";
 import { useWorkspaceStorage } from "@/lib/client/hooks/useWorkspaceStorage";
 import { SPINNER_DELAY_MS, useDelayed } from "@/lib/client/hooks/useDelayed";
 import { formatBytes } from "@/lib/uploads/limits";
-
-function formatDate(iso: string) {
-  try {
-    return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  } catch {
-    return "—";
-  }
-}
+import { MAX_WORKSPACE_DESCRIPTION_LENGTH } from "@/lib/workspace/limits";
 
 export default function HomePage() {
   const router = useRouter();
@@ -35,10 +31,9 @@ export default function HomePage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const {
-    workspaces,
+    items: workspaces,
     loading: workspacesLoading,
     error: workspacesError,
-    isCreating,
     refresh: refreshWorkspaces,
     create,
     rename,
@@ -66,349 +61,157 @@ export default function HomePage() {
     removeAllowedDomain,
   } = useWorkspaceInternetAccess(selectedId);
 
-  // Form-local UI state: drafts and inline errors that live and die with the open form.
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
   // Bumped when Settings closes to re-read the model catalog: provider keys edited there drive ModelBlock's
   // "cannot run" warning, which is only visible once the modal is shut.
   const [catalogVersion, setCatalogVersion] = useState(0);
 
   const selected = workspaces.find((w) => w.id === selectedId);
 
-  // Description and file count reset themselves on every id change, so selecting only has to
-  // move the selection and close whatever was open for the previous workspace.
-  const handleSelect = (id: string) => {
-    setSelectedId(id);
-    setConfirmDeleteId(null);
-    setRenaming(false);
-    setRenameError(null);
-  };
-
-  const handleCreate = async () => {
-    if (isCreating) return;
-    const name = newName.trim() || `workspace-${workspaces.length + 1}`;
-    setCreateError(null);
+  const handleCreate = async (name: string) => {
     const result = await create(name);
-    if (!result.ok) {
-      // Keep the form open so the user can fix the name (e.g. a duplicate or invalid name).
-      setCreateError(result.error);
-      return;
-    }
-    setNewName("");
-    setShowCreateForm(false);
-    setSelectedId(result.workspace.id);
-  };
-
-  const handleRename = async () => {
-    if (!selectedId || !renameDraft.trim()) return;
-    setRenameError(null);
-    const result = await rename(selectedId, renameDraft.trim());
-    if (!result.ok) {
-      // Keep the rename input open so the user can correct the name.
-      setRenameError(result.error);
-      return;
-    }
-    setRenaming(false);
+    if (result.ok) setSelectedId(result.item.id);
+    return result;
   };
 
   const handleDelete = async (id: string) => {
-    setDeleting(true);
-    try {
-      await remove(id);
-      if (selectedId === id) setSelectedId(null);
-    } finally {
-      setDeleting(false);
-      setConfirmDeleteId(null);
-    }
+    await remove(id);
+    setSelectedId((current) => (current === id ? null : current));
   };
 
+  // The date shows with metadata; the slow disk size has its own spinner and retry.
+  const metaLine = meta.loading ? (
+    showMetaSpinner ? (
+      <span className="inline-flex items-center gap-1 text-text-3 align-middle">
+        <Spinner className="w-3 h-3" /> loading…
+      </span>
+    ) : null
+  ) : meta.error ? (
+    <button className="linkbtn text-text-3" onClick={meta.reload}>
+      details unavailable — retry
+    </button>
+  ) : meta.data ? (
+    <>
+      Created {formatDate(meta.data.createdAt)}
+      {" · "}
+      {storage.data ? (
+        <span
+          title={`Files ${formatBytes(storage.data.breakdown.workspace)} · Deps ${formatBytes(
+            storage.data.breakdown.home,
+          )} · History ${formatBytes(storage.data.breakdown.versioning)}`}
+        >
+          {formatBytes(storage.data.bytes)} on disk
+        </span>
+      ) : storage.error ? (
+        <button className="linkbtn text-text-3" onClick={storage.reload}>
+          size unavailable — retry
+        </button>
+      ) : (
+        <span className="inline-flex items-center gap-1 text-text-3 align-middle">
+          <Spinner className="w-3 h-3" /> sizing…
+        </span>
+      )}
+    </>
+  ) : null;
+
   return (
-    <div className="flex flex-col h-screen">
-      <TopBar onSettingsClose={() => setCatalogVersion((version) => version + 1)} />
-
-      <div className="flex flex-1 min-h-0 bg-bg">
-        {/* Sidebar */}
-        <aside className="w-[260px] flex-none min-h-0 h-full overflow-hidden bg-bg-tint border-r border-border p-[20px_16px_24px] flex flex-col gap-3">
-          <button
-            className={"btn btn-primary btn-block flex-none" + (showCreateForm ? " is-active" : "")}
-            onClick={() => setShowCreateForm(true)}
-          >
-            <span className="font-semibold">+</span> New workspace
-          </button>
-
-          {showCreateForm && (
-            <div
-              className="flex-none bg-bg border border-border rounded-card p-2.5 flex flex-col gap-2 shadow-sm"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <input
-                autoFocus
-                className="input"
-                placeholder="Workspace name"
-                value={newName}
-                readOnly={isCreating}
-                onChange={(e) => {
-                  setNewName(e.target.value);
-                  if (createError) setCreateError(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && newName.trim()) handleCreate();
-                  if (e.key === "Escape" && !isCreating) {
-                    setShowCreateForm(false);
-                    setNewName("");
-                    setCreateError(null);
-                  }
-                }}
+    <ItemsLayout
+      onSettingsClose={() => setCatalogVersion((version) => version + 1)}
+      sidebar={
+        <ItemSidebar
+          title="Workspaces"
+          newLabel="New workspace"
+          namePlaceholder="Workspace name"
+          items={workspaces}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onCreate={handleCreate}
+          empty={
+            workspacesLoading || workspacesError ? (
+              <AsyncState
+                loading={workspacesLoading}
+                error={workspacesError}
+                onRetry={refreshWorkspaces}
+                loadingLabel="Loading workspaces…"
+                errorLabel="Couldn’t load workspaces."
               />
-              {createError && (
-                <div role="alert" className="text-xs text-danger">
-                  {createError}
-                </div>
-              )}
-              <div className="flex gap-2 items-center">
-                <button
-                  className={
-                    "btn btn-primary btn-sm gap-1.5" +
-                    (isCreating
-                      ? " disabled:opacity-100 disabled:bg-primary disabled:border-primary disabled:cursor-wait"
-                      : "")
-                  }
-                  disabled={!newName.trim() || isCreating}
-                  aria-busy={isCreating}
-                  onClick={handleCreate}
-                >
-                  {isCreating && <Spinner className="w-3 h-3" decorative />}
-                  {isCreating ? "Creating…" : "Create"}
-                </button>
-                <button
-                  className="linkbtn"
-                  disabled={isCreating}
-                  onClick={() => {
-                    setShowCreateForm(false);
-                    setNewName("");
-                    setCreateError(null);
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="flex-none mt-2 text-2xs font-semibold text-text-3 tracking-[.08em] px-1.5 uppercase">
-            Workspaces
-          </div>
-          <div className="workspace-list h-0 flex-1 min-h-0 overflow-y-scroll overscroll-contain flex flex-col gap-1 mr-[-16px] pr-2">
-            {workspaces.length === 0 &&
-              (workspacesLoading || workspacesError ? (
-                <AsyncState
-                  loading={workspacesLoading}
-                  error={workspacesError}
-                  onRetry={refreshWorkspaces}
-                  loadingLabel="Loading workspaces…"
-                  errorLabel="Couldn’t load workspaces."
-                />
-              ) : (
-                <div className="flex-none text-text-3 text-ms p-[8px_6px]">No workspaces yet</div>
-              ))}
-            {workspaces.map((w) => (
-              <button
-                key={w.id}
-                className={`flex-none flex items-center justify-between min-h-[34px] px-2.5 py-[7px] border-0 border-l-[3px] bg-transparent rounded-[4px] cursor-pointer text-left text-sm w-full transition-[background,border-color,color] duration-[120ms] overflow-hidden
-                  ${
-                    w.id === selectedId
-                      ? "bg-primary-tint border-l-primary text-primary-ink font-medium"
-                      : "border-l-transparent text-text hover:bg-hover"
-                  }`}
-                onClick={() => handleSelect(w.id)}
-              >
-                <span className="overflow-hidden text-ellipsis whitespace-nowrap">{w.name}</span>
-              </button>
-            ))}
-          </div>
-        </aside>
-
-        {/* Main panel */}
-        <main className="flex-1 min-w-0 overflow-auto">
-          <div className="max-w-[760px] p-[48px_56px_64px]">
-            {selected ? (
-              <div className="flex flex-col">
-                <div className="uppercase text-2xs tracking-[.12em] text-text-3 font-semibold">Workspace</div>
-
-                {renaming ? (
-                  <div style={{ margin: "6px 0 6px" }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <input
-                        autoFocus
-                        className="input"
-                        style={{ fontSize: 20, fontWeight: 600, height: 44 }}
-                        value={renameDraft}
-                        onChange={(e) => {
-                          setRenameDraft(e.target.value);
-                          if (renameError) setRenameError(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") handleRename();
-                          if (e.key === "Escape") {
-                            setRenaming(false);
-                            setRenameError(null);
-                          }
-                        }}
-                      />
-                      <button className="btn btn-primary" onClick={handleRename}>
-                        Done
-                      </button>
-                      <button
-                        className="linkbtn"
-                        onClick={() => {
-                          setRenaming(false);
-                          setRenameError(null);
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                    {renameError && (
-                      <div role="alert" className="text-xs text-danger mt-1">
-                        {renameError}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <h1 className="text-[34px] font-semibold tracking-[-0.02em] my-1.5 text-text">{selected.name}</h1>
-                )}
-
-                {/* The date shows with metadata; the slow disk size has its own spinner and retry. */}
-                <div className="text-text-2 text-sm min-h-5">
-                  {meta.loading ? (
-                    showMetaSpinner ? (
-                      <span className="inline-flex items-center gap-1 text-text-3 align-middle">
-                        <Spinner className="w-3 h-3" /> loading…
-                      </span>
-                    ) : null
-                  ) : meta.error ? (
-                    <button className="linkbtn text-text-3" onClick={meta.reload}>
-                      details unavailable — retry
-                    </button>
-                  ) : meta.data ? (
-                    <>
-                      Created {formatDate(meta.data.createdAt)}
-                      {" · "}
-                      {storage.data ? (
-                        <span
-                          title={`Files ${formatBytes(storage.data.breakdown.workspace)} · Deps ${formatBytes(
-                            storage.data.breakdown.home,
-                          )} · History ${formatBytes(storage.data.breakdown.versioning)}`}
-                        >
-                          {formatBytes(storage.data.bytes)} on disk
-                        </span>
-                      ) : storage.error ? (
-                        <button className="linkbtn text-text-3" onClick={storage.reload}>
-                          size unavailable — retry
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-text-3 align-middle">
-                          <Spinner className="w-3 h-3" /> sizing…
-                        </span>
-                      )}
-                    </>
-                  ) : null}
-                </div>
-
-                <div className="flex gap-2.5 mt-7 mb-2">
-                  <button
-                    className="btn btn-primary btn-lg disabled:opacity-100 disabled:bg-primary disabled:border-primary disabled:cursor-wait"
-                    disabled={openingWorkspace}
-                    aria-busy={openingWorkspace}
-                    onClick={() => startWorkspaceNavigation(() => router.push(`/workspace/${selected.id}`))}
-                  >
-                    Open workspace
-                    <span className="inline-flex w-3.5 h-3.5 items-center justify-center font-semibold">
-                      {openingWorkspace ? <Spinner /> : "→"}
-                    </span>
-                  </button>
-                  <button
-                    className="btn btn-ghost btn-lg"
-                    onClick={() => {
-                      setRenameDraft(selected.name);
-                      setRenameError(null);
-                      setRenaming(true);
-                    }}
-                  >
-                    Rename
-                  </button>
-                  <button className="btn btn-danger btn-lg" onClick={() => setConfirmDeleteId(selected.id)}>
-                    Delete
-                  </button>
-                </div>
-
-                {confirmDeleteId === selected.id && (
-                  <ConfirmDeleteModal
-                    name={selected.name}
-                    deleting={deleting}
-                    onConfirm={() => handleDelete(selected.id)}
-                    onCancel={() => setConfirmDeleteId(null)}
-                  />
-                )}
-
-                <div className="mt-9 mb-2 text-xs font-semibold uppercase tracking-[.08em] text-text-3">
-                  Description
-                </div>
-                {descriptionLoading || descriptionError ? (
-                  <div
-                    className="flex items-center justify-center border border-border rounded-card bg-bg-tint"
-                    style={{ height: 240 }}
-                  >
-                    <AsyncState
-                      loading={descriptionLoading}
-                      error={descriptionError}
-                      onRetry={reloadDescription}
-                      loadingLabel="Loading description…"
-                      errorLabel="Couldn’t load the description."
-                    />
-                  </div>
-                ) : (
-                  <DescriptionBlock key={`desc-${selected.id}`} value={description} onChange={saveDescription} />
-                )}
-                <ApiAccessBlock key={`api-${selected.id}`} wsId={selected.id} />
-                <McpBlock key={`mcp-${selected.id}`} wsId={selected.id} />
-                <AgentLoopBlock key={`loop-${selected.id}`} wsId={selected.id} workspace={meta} />
-                <ModelBlock
-                  key={`model-${selected.id}`}
-                  wsId={selected.id}
-                  workspace={meta}
-                  catalogVersion={catalogVersion}
-                />
-                <InternetAccessBlock
-                  key={`net-${selected.id}`}
-                  enabled={internetAccess}
-                  onToggle={toggleInternetAccess}
-                  allowlist={allowlist}
-                  onToggleDomainRestriction={toggleDomainRestriction}
-                  onAddAllowedDomain={addAllowedDomain}
-                  onRemoveAllowedDomain={removeAllowedDomain}
-                  loading={internetLoading}
-                  error={internetError}
-                  onRetry={reloadInternet}
-                />
-                {internetAccess && <EnvVarsBlock key={`env-${selected.id}`} wsId={selected.id} allowlist={allowlist} />}
-              </div>
             ) : (
-              <div className="mt-20 text-center text-text-2">
-                <div className="empty-illo" />
-                <h2 className="m-0 mb-1.5 text-lg text-text font-semibold">No workspace selected</h2>
-                <p className="m-0">Pick a workspace on the left, or create a new one to get started.</p>
-              </div>
-            )}
-          </div>
-        </main>
-      </div>
-    </div>
+              <EmptyList>No workspaces yet</EmptyList>
+            )
+          }
+        />
+      }
+    >
+      {selected ? (
+        <div className="flex flex-col">
+          <ItemHeader
+            key={`head-${selected.id}`}
+            kind="Workspace"
+            name={selected.name}
+            meta={metaLine}
+            deleteTitle="Delete workspace"
+            onRename={(name) => rename(selected.id, name)}
+            onDelete={() => handleDelete(selected.id)}
+          >
+            <OpenItemButton
+              label="Open workspace"
+              opening={openingWorkspace}
+              onClick={() => startWorkspaceNavigation(() => router.push(`/workspace/${selected.id}`))}
+            />
+          </ItemHeader>
+
+          <SectionTitle>Description</SectionTitle>
+          {descriptionLoading || descriptionError ? (
+            <div
+              className="flex items-center justify-center border border-border rounded-card bg-bg-tint"
+              style={{ height: 240 }}
+            >
+              <AsyncState
+                loading={descriptionLoading}
+                error={descriptionError}
+                onRetry={reloadDescription}
+                loadingLabel="Loading description…"
+                errorLabel="Couldn’t load the description."
+              />
+            </div>
+          ) : (
+            <EditableText
+              key={`desc-${selected.id}`}
+              value={description}
+              maxLength={MAX_WORKSPACE_DESCRIPTION_LENGTH}
+              emptyText="Add a description for this workspace…"
+              placeholder="What is this workspace for?"
+              onChange={saveDescription}
+            />
+          )}
+          <ApiAccessBlock key={`api-${selected.id}`} wsId={selected.id} />
+          <McpBlock key={`mcp-${selected.id}`} wsId={selected.id} />
+          <AgentLoopBlock key={`loop-${selected.id}`} wsId={selected.id} workspace={meta} />
+          <ModelBlock
+            key={`model-${selected.id}`}
+            wsId={selected.id}
+            workspace={meta}
+            catalogVersion={catalogVersion}
+          />
+          <InternetAccessBlock
+            key={`net-${selected.id}`}
+            enabled={internetAccess}
+            onToggle={toggleInternetAccess}
+            allowlist={allowlist}
+            onToggleDomainRestriction={toggleDomainRestriction}
+            onAddAllowedDomain={addAllowedDomain}
+            onRemoveAllowedDomain={removeAllowedDomain}
+            loading={internetLoading}
+            error={internetError}
+            onRetry={reloadInternet}
+          />
+          {internetAccess && <EnvVarsBlock key={`env-${selected.id}`} wsId={selected.id} allowlist={allowlist} />}
+        </div>
+      ) : (
+        <NoSelection
+          title="No workspace selected"
+          hint="Pick a workspace on the left, or create a new one to get started."
+        />
+      )}
+    </ItemsLayout>
   );
 }

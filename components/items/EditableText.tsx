@@ -1,10 +1,19 @@
-// Home page block for editing a persisted workspace description.
 "use client";
 
 import { useState } from "react";
-import { MAX_WORKSPACE_DESCRIPTION_LENGTH } from "@/lib/workspace/limits";
 
-export default function DescriptionBlock({ value, onChange }: { value: string; onChange: (d: string) => void }) {
+interface EditableTextProps {
+  value: string;
+  maxLength: number;
+  /** Invites to click, while there is no text. */
+  emptyText: string;
+  /** Shown in the field itself, while it is empty. */
+  placeholder: string;
+  onChange(value: string): void;
+}
+
+/** A long text of the selected item (description, instructions), edited in place. Key it by item id. */
+export default function EditableText({ value, maxLength, emptyText, placeholder, onChange }: EditableTextProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
 
@@ -34,9 +43,9 @@ export default function DescriptionBlock({ value, onChange }: { value: string; o
             autoFocus
             className="w-full flex-1 min-h-0 resize-none border-0 bg-transparent p-0 outline-none text-text leading-[1.55]"
             value={draft}
-            maxLength={MAX_WORKSPACE_DESCRIPTION_LENGTH}
+            maxLength={maxLength}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="What is this workspace for?"
+            placeholder={placeholder}
             onKeyDown={(e) => {
               if (e.key === "Escape") cancel();
             }}
@@ -55,7 +64,7 @@ export default function DescriptionBlock({ value, onChange }: { value: string; o
           {value}
         </p>
       ) : (
-        <p className="m-0 text-text-3">Add a description for this workspace…</p>
+        <p className="m-0 text-text-3">{emptyText}</p>
       )}
       <span className="absolute right-3 bottom-2 text-2xs text-text-3 opacity-0 group-hover:opacity-100 transition-opacity duration-[140ms]">
         Click to edit
