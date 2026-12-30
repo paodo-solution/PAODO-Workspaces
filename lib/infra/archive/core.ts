@@ -3,9 +3,10 @@
 import { spawn, execFileSync } from "child_process";
 import { createHash } from "crypto";
 import { createReadStream } from "fs";
-import { mkdir, mkdtemp, stat, access, rm } from "fs/promises";
+import { mkdir, mkdtemp, stat, access, rm, copyFile, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
+import { createLogger } from "../logger";
 import { SpawnCapture } from "../spawnCapture";
 import {
   SCHEMA_VERSIONS,
@@ -14,6 +15,8 @@ import {
   type TarMember,
   type ArchiveSource,
 } from "../../archive/manifest";
+
+const log = createLogger("archive");
 
 export interface CommandResult {
   stdout: string;
@@ -140,6 +143,21 @@ export async function describeMembers(stageDir: string, names: string[]): Promis
       return { name, bytes: (await stat(member)).size, sha256: await sha256File(member) };
     }),
   );
+}
+
+/** Stages a store's JSON list. An unset one becomes an empty list, not an absent member. */
+export async function stageJsonList(source: string, out: string): Promise<void> {
+  if (await exists(source)) await copyFile(source, out);
+  else await writeFile(out, "[]");
+}
+
+// Stages a whole content tree as one tar, empty when the tree is absent. Exit 1 is tar's "file changed as we
+// read it" warning, expected on live content.
+export async function stageContentTree(contentDir: string, out: string, stageDir: string): Promise<void> {
+  const src = (await exists(contentDir)) ? contentDir : await mkdtemp(path.join(stageDir, "empty-"));
+  const result = await run("tar", ["-czf", out, "-C", src, "."]);
+  if (result.code > 1) throw new Error(`tar of ${contentDir} failed: ${result.stderr || result.stdout}`);
+  if (result.code === 1) log.warn({ event: "archive_content_changed_during_read", contentDir }, result.stderr);
 }
 
 /** Packs the staged members in the given order and returns the archive's size. */

@@ -7,7 +7,7 @@ const USAGE = `Usage:
   npm run restore -- <set-dir> [--force]
 
 Applies a restic-restored backup set back onto this deployment as one coherent unit — db, graph,
-drives, registry and every workspace it holds. There is no per-store restore by design: those stores
+drives, MCP servers, registry and every workspace it holds. There is no per-store restore by design: those stores
 reference each other, so only a whole set restores consistently. Overwriting existing state, or
 restoring a set captured on another deployment, requires --force.`;
 
@@ -23,7 +23,9 @@ async function main(): Promise<void> {
   const names = workspaces.map((w) => `${w.name} (${w.id})`).join(", ");
   console.log(`Workspaces: ${workspaces.length ? names : "none"}`);
   if (pruned.length) console.log(`Pruned ${pruned.length} workspace(s) absent from the set: ${pruned.join(", ")}`);
-  console.log("Database, registry, graph and drives restored. Restart the app to load the restored state.");
+  console.log(
+    "Database, registry, graph, drives and MCP servers restored. Restart the app to load the restored state.",
+  );
 }
 
 void main().catch((error: unknown) => {

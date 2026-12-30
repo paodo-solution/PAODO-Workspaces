@@ -1,7 +1,7 @@
 # Offsite backups with restic
 
 One responsibility each: **PAODO builds a correct, self-describing backup set** (graph + database +
-drives + workspaces + manifest) with `npm run backup`; **restic owns everything after** — offsite
+drives + MCP servers + workspaces + manifest) with `npm run backup`; **restic owns everything after** — offsite
 push, encryption, dedup, pruning, repo checks.
 
 [`scripts/backup-offsite.sh`](../scripts/backup-offsite.sh) is the seam: it builds the set and hands

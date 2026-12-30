@@ -1,5 +1,5 @@
-// Inverse of archiveSet: verifies every archive, restores workspaces, database, drives, then graph, and prunes
-// workspaces the set omits so the box matches the snapshot.
+// Inverse of archiveSet: verifies every archive, restores workspaces, database, drives, MCP servers, then graph,
+// and prunes workspaces the set omits so the box matches the snapshot.
 import path from "path";
 import { readFile } from "fs/promises";
 import { sha256File, verifyArchive, exists, deploymentName, removeTree } from "../archive/core";
@@ -9,6 +9,7 @@ import { SET_MANIFEST_MEMBER, type BackupSet } from "../../archive/setManifest";
 import { applyWorkspaceArchive, type WorkspaceApplied } from "../workspace/apply";
 import { applyDatabaseArchive } from "../data/apply";
 import { applyDrivesArchive } from "../drives/apply";
+import { applyMcpServersArchive } from "../mcpServers/apply";
 import { applyGraphArchive } from "../graph/apply";
 
 const audit = createAuditLogger("restore");
@@ -109,6 +110,13 @@ export async function restoreSet(setDir: string, opts: RestoreSetOptions = {}): 
     if (drivesEntry) {
       phase = "drives";
       await applyDrivesArchive(path.join(setDir, drivesEntry.file), { rootDir: root, force: opts.force });
+    }
+
+    // Optional for the same reason as drives.
+    const mcpServersEntry = manifest.entries.find((entry) => entry.kind === "mcp-servers");
+    if (mcpServersEntry) {
+      phase = "mcp_servers";
+      await applyMcpServersArchive(path.join(setDir, mcpServersEntry.file), { rootDir: root, force: opts.force });
     }
 
     const graphEntry = manifest.entries.find((entry) => entry.kind === "graph");

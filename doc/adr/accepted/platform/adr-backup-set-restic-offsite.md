@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-A deployment's durable state is spread over several stores that reference each other by workspace id: the database and workspace registry, the agent graph, shared drives, and each workspace. A box can be lost entirely, so backups must leave it, be encrypted, stay bounded in size, and restore as one coherent state.
+A deployment's durable state is spread over several stores that reference each other by workspace id: the database and workspace registry, the agent graph, shared drives, MCP servers, and each workspace. A box can be lost entirely, so backups must leave it, be encrypted, stay bounded in size, and restore as one coherent state.
 
 Offsite transport, meaning encryption, deduplication, retention and repository checks, is a solved problem. Knowing what a consistent, restorable deployment looks like is not, and only the app knows it.
 

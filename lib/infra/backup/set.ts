@@ -1,11 +1,12 @@
-// Captures a whole deployment (graph, database, every workspace) as one set under <instance>/<stamp>-<id>/ with
-// a backup.json. Filesystem only; shipping to S3 is the caller's job.
+// Captures a whole deployment (graph, database, drives, MCP servers, every workspace) as one set under
+// <instance>/<stamp>-<id>/ with a backup.json. Filesystem only; shipping to S3 is the caller's job.
 import path from "path";
 import { randomBytes } from "crypto";
 import { writeFile } from "fs/promises";
 import { archiveGraph } from "../graph/archive";
 import { archiveDatabase } from "../data/archive";
 import { archiveDrives } from "../drives/archive";
+import { archiveMcpServers } from "../mcpServers/archive";
 import { archiveWorkspace } from "../workspace/archive";
 import { archiveSource, archiveStamp, sha256File, slugify } from "../archive/core";
 import { hashDockerfile } from "../docker/dockerfileHasher";
@@ -72,6 +73,7 @@ export async function archiveSet(dest: string, opts: SetArchiveOptions = {}): Pr
       await archiveGraph(setDir),
       await archiveDatabase(setDir),
       await archiveDrives(setDir, { rootDir: opts.rootDir }),
+      await archiveMcpServers(setDir, { rootDir: opts.rootDir }),
     ];
     for (const workspace of workspaces) {
       archives.push(await archiveWorkspace(workspace, setDir, { image, rootDir: opts.rootDir }));
