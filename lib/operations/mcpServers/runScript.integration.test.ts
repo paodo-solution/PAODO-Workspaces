@@ -92,11 +92,12 @@ const MATH = {
   "tools.json": JSON.stringify({
     tools: [
       tool("add", object({ a: number, b: number }), object({ total: number })),
+      tool("echo", object({ text: { type: "string" } }), object({ text: { type: "string" } })),
       tool("length", object({ text: { type: "string" } }), object({ length: number })),
     ],
   }),
   "run.ts":
-    "export const tools = { add: ({ a, b }) => ({ total: a + b }), length: ({ text }) => ({ length: text.length }) };",
+    "export const tools = { add: ({ a, b }) => ({ total: a + b }), length: ({ text }) => ({ length: text.length }), echo: ({ text }) => ({ text }) };",
 };
 
 let runMcpScript: typeof import("./runScript").runMcpScript;
@@ -299,6 +300,30 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
     expect(outcome).toBe("exited");
     expect(out).toContain('{"days":364}');
     expect(out).not.toContain('"total"');
+  });
+
+  it("carries every line separator of a text, both ways", async () => {
+    const text = JSON.stringify({ text: "a\u2028b\u2029c\u0085d\r\ne" });
+    expect(await sh(`mcp call math echo '${text}'`)).toMatchObject({ code: 0, out: text, err: "" });
+  });
+
+  it("stops a script that floods the app, even with the terminal's program frozen", async () => {
+    const forged = JSON.stringify({ type: "command", id: 1, argv: [] });
+    const output = JSON.stringify({ type: "output", stream: "stdout", data: "a".repeat(60_000) });
+    const flood = (line: string) => `kill -STOP $PPID; yes '@paodo ${line}' > /proc/$PPID/fd/1`;
+    const before = process.memoryUsage().rss;
+    const started = Date.now();
+    const results = await Promise.all([sh(flood(forged)), sh(flood(output))]);
+    expect(results.map((r) => r.outcome)).toEqual(["failed", "failed"]);
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(process.memoryUsage().rss - before).toBeLessThan(200 * 1024 * 1024);
+  });
+
+  it("tells a terminal that died, and a script too long to run, from a script that failed", async () => {
+    expect((await sh("echo begun; kill -9 $PPID; sleep 5")).outcome).toBe("failed");
+    const script = (bytes: number) => `echo ok #${"x".repeat(bytes - 9)}`;
+    expect(await sh(script(128 * 1024 - 1))).toMatchObject({ outcome: "exited", out: "ok" });
+    expect((await sh(script(128 * 1024))).outcome).toBe("script_too_long");
   });
 
   it("keeps the head of a large output and counts the rest", async () => {

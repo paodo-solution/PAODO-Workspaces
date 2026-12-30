@@ -112,6 +112,9 @@ export const MCP_TOOL_MAX_ERROR_CHARS = 2_000;
 /** Checking one value against a tool's schema, which blocks the app while it runs. It takes about 1ms. */
 export const MCP_SCHEMA_CHECK_TIMEOUT_MS = 500;
 
+/** Removing a throwaway container. Docker can hang on one, which must not keep its slot or stop the app's boot. */
+export const CAGE_REMOVE_TIMEOUT_MS = 15_000;
+
 // ---- MCP terminal — lib/infra/docker/mcpTerminalSandbox.ts ----
 
 export const MCP_TERMINAL_MEMORY = "256m";
@@ -128,6 +131,10 @@ export const MCP_TERMINAL_SLOT_WAIT_MS = 30_000;
 export const MCP_TERMINAL_DISK_POLL_MS = 1_000;
 /** One `mcp` command with its arguments. */
 export const MCP_TERMINAL_MAX_REQUEST_BYTES = 256 * 1024;
+/** Everything one terminal may send. A hundred calls with the largest arguments fit; past it, it is a flood. */
+export const MCP_TERMINAL_MAX_STREAM_BYTES = 64 * 1024 * 1024;
+/** The script is one argument of `bash -c`, which Linux keeps under 128KB. */
+export const MCP_TERMINAL_MAX_SCRIPT_BYTES = 128 * 1024 - 1;
 export const MCP_SCRIPT_MAX_CALLS = 100;
 
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----

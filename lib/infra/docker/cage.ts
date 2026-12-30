@@ -1,8 +1,9 @@
 // What every throwaway container for untrusted code shares: its isolation flags, the ceiling on how many run at
 // once, and its removal. drive_terminal's cage is driveSandbox.ts, an MCP server's is mcpServerSandbox.ts.
 import type { ChildProcess } from "child_process";
+import { CAGE_REMOVE_TIMEOUT_MS } from "../limits";
 import { watchDiskRoom } from "../storage/diskSpace";
-import type { IDockerClient } from "./dockerClient";
+import type { DockerResult, IDockerClient } from "./dockerClient";
 
 const VOLUME_LABEL = "com.paodo.volume";
 const managedLabel = (kind: string) => `com.paodo.managed=${kind}`;
@@ -243,9 +244,21 @@ export function superviseCage(proc: ChildProcess, watch: CageWatch): Promise<Cag
   });
 }
 
+/** `docker rm -f`, given up on after a while. It never rejects. */
+function forceRemove(docker: IDockerClient, ids: string[]): Promise<Pick<DockerResult, "code" | "stderr">> {
+  return new Promise((resolve) => {
+    const giveUp = () => resolve({ code: 1, stderr: `docker rm did not answer in ${CAGE_REMOVE_TIMEOUT_MS / 1000}s` });
+    const timer = setTimeout(giveUp, CAGE_REMOVE_TIMEOUT_MS);
+    docker
+      .cmd("rm", "-f", ...ids)
+      .then(resolve, (err: Error) => resolve({ code: 1, stderr: err.message }))
+      .finally(() => clearTimeout(timer));
+  });
+}
+
 /** `rm -f` kills a running cage and removes a created one. Answers why it failed, or null; it never rejects. */
 export async function removeCage(docker: IDockerClient, name: string): Promise<string | null> {
-  const r = await docker.cmd("rm", "-f", name).catch((err: Error) => ({ code: 1, stderr: err.message }));
+  const r = await forceRemove(docker, [name]);
   return r.code === 0 || isGone(r.stderr) ? null : r.stderr;
 }
 
@@ -264,6 +277,6 @@ export async function sweepCages(
     .map((s) => s.trim())
     .filter(Boolean);
   if (!ids.length) return { removed: 0 };
-  const rm = await docker.cmd("rm", "-f", ...ids);
+  const rm = await forceRemove(docker, ids);
   return rm.code === 0 ? { removed: ids.length } : { failed: "remove", stderr: rm.stderr };
 }

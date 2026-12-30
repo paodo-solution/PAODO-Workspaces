@@ -38,6 +38,10 @@ export class LineReader {
   }
 }
 
+/** The line that carries a message into a cage. Node's readline also ends a line at U+2028 and U+2029. */
+export const messageLine = (message: object): string =>
+  `${JSON.stringify(message).replace(/[\u2028\u2029]/g, (c) => (c === "\u2028" ? "\\u2028" : "\\u2029"))}\n`;
+
 /** The message a line holds, or null. Its fields are still to be checked: code in the cage can forge them. */
 export function parseCageMessage(line: string): Record<string, unknown> | null {
   if (!line.startsWith(MESSAGE_PREFIX)) return null;

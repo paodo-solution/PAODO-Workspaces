@@ -29,7 +29,7 @@ import {
   volumeMount,
   type CageSlots,
 } from "./cage";
-import { LineReader, parseCageMessage } from "./cageMessages";
+import { LineReader, messageLine, parseCageMessage } from "./cageMessages";
 import type { IDockerClient } from "./dockerClient";
 import { LAUNCHER, SERVER_MOUNT, type LauncherCall, type LauncherMessage } from "./mcpServerLauncher";
 
@@ -203,7 +203,7 @@ class McpServerSession implements IMcpServerSession {
         this.stop("interrupted");
       }, MCP_TOOL_TIMEOUT_MS);
       this.pending.set(id, { settle, timer });
-      this.proc.stdin.write(`${JSON.stringify({ id, tool, args } satisfies LauncherCall)}\n`);
+      this.proc.stdin.write(messageLine({ id, tool, args } satisfies LauncherCall));
     });
   }
 

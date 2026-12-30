@@ -10,6 +10,8 @@ import {
   MCP_TERMINAL_DISK_POLL_MS,
   MCP_TERMINAL_KILL_AFTER_MS,
   MCP_TERMINAL_MAX_REQUEST_BYTES,
+  MCP_TERMINAL_MAX_SCRIPT_BYTES,
+  MCP_TERMINAL_MAX_STREAM_BYTES,
   MCP_TERMINAL_MEMORY,
   MCP_TERMINAL_PIDS,
   MCP_TERMINAL_SLOT_WAIT_MS,
@@ -29,7 +31,7 @@ import {
   volumeMount,
   type CageSlots,
 } from "./cage";
-import { LineReader, parseCageMessage } from "./cageMessages";
+import { LineReader, messageLine, parseCageMessage } from "./cageMessages";
 import type { IDockerClient } from "./dockerClient";
 import {
   CATALOG_MOUNT,
@@ -46,7 +48,9 @@ const CAGE_KIND = "mcp-terminal";
 // The largest honest line: a request whose every byte JSON had to escape.
 const MAX_LINE_BYTES = MCP_TERMINAL_MAX_REQUEST_BYTES * 6 + 4_096;
 
-export type TerminalOutcome = "exited" | "timed_out" | "aborted" | "busy" | "not_started" | "disk_full";
+/** "failed": the terminal itself ended before the script did, so what the script had time to do is unknown. */
+export type TerminalOutcome =
+  "exited" | "failed" | "timed_out" | "aborted" | "busy" | "not_started" | "disk_full" | "script_too_long";
 
 export interface TerminalResult {
   outcome: TerminalOutcome;
@@ -132,6 +136,7 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
   async run(run: TerminalRun): Promise<TerminalResult> {
     const { workspaceId, signal } = run;
     const { slots } = this.opts;
+    if (Buffer.byteLength(run.script) > MCP_TERMINAL_MAX_SCRIPT_BYTES) return nothingRan("script_too_long");
     if (!(await this.diskRoom(workspaceId))) {
       log.warn({ event: "mcp_terminal_disk_full", outcome: "script_not_started", workspaceId }, "low disk space");
       return nothingRan("disk_full");
@@ -178,22 +183,41 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
     // Docker's own words, or the terminal program's if it crashed: the script's stderr comes as messages.
     const clientStderr = new StreamHead(STDERR_SAMPLE_BYTES);
     const totals = { stdout: 0, stderr: 0 };
+    let received = 0;
+    let unanswered = 0;
+    let exited = false;
+    let flooded = false;
+    const stopFlood = () => {
+      if (flooded) return;
+      flooded = true;
+      proc.kill("SIGKILL");
+      log.warn({ event: "mcp_terminal_flood", outcome: "cage_stopped", workspaceId, received }, "message flood");
+    };
 
-    const tell = (message: TerminalStart | TerminalReply) => proc.stdin.write(`${JSON.stringify(message)}\n`);
+    const tell = (message: TerminalStart | TerminalReply, onSent?: () => void) =>
+      proc.stdin.write(messageLine(message), onSent);
     const receive = (line: string) => {
+      if (flooded) return;
       const message = parseCageMessage(line);
       if (message?.type === "output" && typeof message.data === "string") {
         output[message.stream === "stderr" ? "stderr" : "stdout"].push(Buffer.from(message.data, "base64"));
       } else if (message?.type === "exit") {
+        exited = true;
         totals.stdout = byteCount(message.stdoutBytes, 0);
         totals.stderr = byteCount(message.stderrBytes, 0);
       } else if (message?.type === "command" && typeof message.id === "number" && Array.isArray(message.argv)) {
+        // Each honest command is a process waiting for its answer, so there are never more than the cage may run.
+        if (++unanswered > MCP_TERMINAL_PIDS) return stopFlood();
         const { id } = message;
-        void onCommand(message.argv.map(String)).then((reply) => tell({ id, ...reply }));
+        void onCommand(message.argv.map(String)).then((reply) => tell({ id, ...reply }, () => unanswered--));
       }
     };
-    const lines = new LineReader(MAX_LINE_BYTES, receive, () => proc.kill("SIGKILL"));
-    proc.stdout.on("data", (chunk: Buffer) => lines.push(chunk));
+    const lines = new LineReader(MAX_LINE_BYTES, receive, stopFlood);
+    proc.stdout.on("data", (chunk: Buffer) => {
+      received += chunk.length;
+      if (received > MCP_TERMINAL_MAX_STREAM_BYTES) stopFlood();
+      if (!flooded) lines.push(chunk);
+    });
     proc.stderr.on("data", (chunk: Buffer) => clientStderr.push(chunk));
     for (const stream of [proc.stdin, proc.stdout, proc.stderr]) stream.on("error", () => {});
     tell({ script, catalog });
@@ -212,8 +236,13 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
     // Killed for flooding the stream: nothing else has removed the cage yet.
     if (end.code === null && !end.stoppedBy) await remove();
     const timedOut = end.code === 124 && end.elapsedMs >= MCP_TERMINAL_TIMEOUT_S * 1000;
+    const outcome = end.stoppedBy ?? (timedOut ? "timed_out" : exited ? "exited" : "failed");
+    if (outcome === "failed") {
+      const details = { workspaceId, code: end.code, stderr: refusal };
+      log.warn({ event: "mcp_terminal_failed", outcome: "script_interrupted", ...details }, "terminal ended early");
+    }
     return {
-      outcome: end.stoppedBy ?? (timedOut ? "timed_out" : "exited"),
+      outcome,
       code: end.code,
       stdout: output.stdout.head,
       stdoutBytes: Math.max(totals.stdout, output.stdout.total),
