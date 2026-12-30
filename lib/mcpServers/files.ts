@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { AppError } from "../errors/appError";
 import { readFile, writeFile } from "../files/rootedFs";
-import { RUN_FILE, SERVER_FILE, TOOLS_FILE } from "./layout";
+import { RUN_FILE, SERVER_FILE, TOOL_NAME, TOOLS_FILE } from "./layout";
 
 const toJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -65,20 +65,32 @@ export async function readTools(dir: string): Promise<ToolSummary[] | null> {
   return summaries;
 }
 
-/** What it takes to call a tool. */
+/** A complete tool: what an agent reads of it, and what a call is checked against. */
 export interface ToolDefinition {
   name: string;
+  title: string;
+  description: string;
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
 }
 
-/** One declared tool, or null when there is none by that name or it has no schemas. */
-export async function readToolDefinition(dir: string, name: string): Promise<ToolDefinition | null> {
+// Only complete tools: an incomplete one was written by hand, past the check made on saving. A name is also held to
+// the saving rule, since it becomes a file name.
+export async function readToolDefinitions(dir: string): Promise<ToolDefinition[]> {
   const tools = (await readJsonFile(dir, TOOLS_FILE))?.tools;
-  if (!Array.isArray(tools)) return null;
-  const tool = (tools as unknown[]).filter(isObject).find((candidate) => candidate.name === name);
-  if (!tool || !isObject(tool.inputSchema) || !isObject(tool.outputSchema)) return null;
-  return { name, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema };
+  if (!Array.isArray(tools)) return [];
+  return (tools as unknown[]).flatMap((tool) => {
+    if (!isObject(tool)) return [];
+    const { name, title, description, inputSchema, outputSchema } = tool;
+    if (typeof name !== "string" || !TOOL_NAME.test(name)) return [];
+    if (typeof title !== "string" || typeof description !== "string") return [];
+    if (!isObject(inputSchema) || !isObject(outputSchema)) return [];
+    return [{ name, title, description, inputSchema, outputSchema }];
+  });
+}
+
+export async function readToolDefinition(dir: string, name: string): Promise<ToolDefinition | undefined> {
+  return (await readToolDefinitions(dir)).find((tool) => tool.name === name);
 }
 
 /** Keeps the file's other fields. Refuses a broken file rather than erasing what someone wrote in it. */

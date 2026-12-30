@@ -20,6 +20,7 @@ export type ToolCallFailure =
   | "unknown_server"
   | "unknown_tool"
   | "invalid_arguments"
+  | "too_many_calls"
   | "tool_failed"
   | "invalid_answer"
   | "timed_out"
@@ -56,9 +57,13 @@ export async function callTool(call: ToolCall, sandbox: IMcpServerSandbox, signa
 }
 
 /** `openSession` is asked only once the call is known to be valid, so a wrong one costs no cage. */
-export async function callToolWith(call: ToolCall, openSession: () => Promise<IMcpServerSession>): Promise<unknown> {
+export async function callToolWith(
+  call: ToolCall,
+  openSession: () => Promise<IMcpServerSession>,
+  caller: Record<string, string> = {},
+): Promise<unknown> {
   const startedAt = Date.now();
-  const context = { mcpServerId: call.serverId, tool: call.tool.slice(0, 128) };
+  const context = { ...caller, mcpServerId: call.serverId, tool: call.tool.slice(0, 128) };
   try {
     const result = await run(call, openSession);
     log.info(

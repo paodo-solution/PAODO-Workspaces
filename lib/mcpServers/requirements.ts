@@ -1,7 +1,14 @@
 // What PAODO requires of an MCP server's files before saving them: stricter than the MCP standard, so an agent
 // always gets complete tools. Every problem is reported at once, for whoever writes the files to fix in one go.
 import { AppError } from "../errors/appError";
-import { MAX_INSTRUCTIONS_LENGTH, MAX_TITLE_LENGTH, REQUIRED_FILES, SERVER_FILE, TOOLS_FILE } from "./layout";
+import {
+  MAX_INSTRUCTIONS_LENGTH,
+  MAX_TITLE_LENGTH,
+  REQUIRED_FILES,
+  SERVER_FILE,
+  TOOL_NAME,
+  TOOLS_FILE,
+} from "./layout";
 import { compileToolSchema } from "./schema";
 
 type JsonObject = Record<string, unknown>;
@@ -26,8 +33,6 @@ export const EXAMPLE_TOOL = {
   },
 };
 
-// The standard's characters. A first letter, digit or underscore also makes the name safe as a file name.
-const TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 // Any of these says what a value can be, so none of them also needs a "type".
 const TYPE_KEYWORDS = ["type", "enum", "const", "anyOf", "oneOf", "allOf", "$ref"];
 const MAX_REPORTED_PROBLEMS = 20;

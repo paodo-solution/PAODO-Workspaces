@@ -112,6 +112,24 @@ export const MCP_TOOL_MAX_ERROR_CHARS = 2_000;
 /** Checking one value against a tool's schema, which blocks the app while it runs. It takes about 1ms. */
 export const MCP_SCHEMA_CHECK_TIMEOUT_MS = 500;
 
+// ---- MCP terminal — lib/infra/docker/mcpTerminalSandbox.ts ----
+
+export const MCP_TERMINAL_MEMORY = "256m";
+export const MCP_TERMINAL_CPUS = "0.5";
+export const MCP_TERMINAL_PIDS = 128;
+export const MCP_TERMINAL_TMP_SIZE = "64m";
+export const MCP_TERMINAL_CATALOG_SIZE = "16m";
+/** One script. Longer than drive_terminal's: it can chain calls that each wait for a slow service. */
+export const MCP_TERMINAL_TIMEOUT_S = 5 * 60;
+export const MCP_TERMINAL_TERM_GRACE_S = 5;
+/** Past both, plus the cage's own start, the app kills the cage itself. */
+export const MCP_TERMINAL_KILL_AFTER_MS = (MCP_TERMINAL_TIMEOUT_S + MCP_TERMINAL_TERM_GRACE_S + 10) * 1000;
+export const MCP_TERMINAL_SLOT_WAIT_MS = 30_000;
+export const MCP_TERMINAL_DISK_POLL_MS = 1_000;
+/** One `mcp` command with its arguments. */
+export const MCP_TERMINAL_MAX_REQUEST_BYTES = 256 * 1024;
+export const MCP_SCRIPT_MAX_CALLS = 100;
+
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----
 
 // Backlog after which a socket gets no more output. The panel keeps 500 lines, so dropped output was

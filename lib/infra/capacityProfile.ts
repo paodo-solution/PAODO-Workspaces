@@ -10,6 +10,9 @@ export const DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT = 16;
 /** 8 MCP server cages × 256MB each: 2GB at worst. */
 export const DEFAULT_MCP_SERVER_MAX_CONCURRENT = 8;
 
+/** 8 MCP terminals × 256MB each: 2GB at worst, beside the servers they call. */
+export const DEFAULT_MCP_TERMINAL_MAX_CONCURRENT = 8;
+
 export interface CapacityProfile {
   appMemoryLimit: string;
   appCpus: string;
@@ -21,6 +24,8 @@ export interface CapacityProfile {
   driveTerminalMaxConcurrent: number;
   /** MCP server cages running at once across the app; past it a call waits, then fails. */
   mcpServerMaxConcurrent: number;
+  /** MCP terminals running at once across the app, each with its script. */
+  mcpTerminalMaxConcurrent: number;
 }
 
 const configured = (value: string | undefined, fallback: string): string => value?.trim() || fallback;
@@ -48,6 +53,7 @@ export function readCapacityProfile(env: CapacityEnvironment = process.env): Cap
       DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
     ),
     mcpServerMaxConcurrent: configuredCount(env.MCP_SERVER_MAX_CONCURRENT, DEFAULT_MCP_SERVER_MAX_CONCURRENT),
+    mcpTerminalMaxConcurrent: configuredCount(env.MCP_TERMINAL_MAX_CONCURRENT, DEFAULT_MCP_TERMINAL_MAX_CONCURRENT),
   };
 }
 

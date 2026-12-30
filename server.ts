@@ -53,6 +53,7 @@ import { startProxyReconciler, stopProxyReconciler } from "./lib/infra/docker/pr
 import { startUploadSweeper, stopUploadSweeper } from "./lib/uploads/sweeper";
 import { defaultDriveSandbox } from "./lib/infra/docker/defaultDriveSandbox";
 import { defaultMcpServerSandbox } from "./lib/infra/docker/defaultMcpServerSandbox";
+import { defaultMcpTerminalSandbox } from "./lib/infra/docker/defaultMcpTerminalSandbox";
 import { startNetworkReaper, stopNetworkReaper } from "./lib/infra/docker/networkReaper";
 import { startPriceRefresher, stopPriceRefresher } from "./lib/models/priceRefresher";
 import { checkApiRateLimit } from "./lib/infra/security/rateLimit";
@@ -413,6 +414,7 @@ assertGitAvailable()
     // A cage outlives the app only if the app died mid-call; nothing will collect its result.
     await defaultDriveSandbox.sweepOrphans();
     await defaultMcpServerSandbox.sweepOrphans();
+    await defaultMcpTerminalSandbox.sweepOrphans();
   })
   // Before the listener opens: in `iap` mode this fetches the provider's signing keys, and a failure
   // must stop the boot rather than leave every request failing closed against an empty key set.
