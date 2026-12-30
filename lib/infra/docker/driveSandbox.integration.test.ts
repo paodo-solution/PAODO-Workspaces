@@ -3,7 +3,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync } from "child_process";
 import { DockerClient } from "./dockerClient";
-import { CageSlots, DriveSandbox, type DriveCageRunOptions } from "./driveSandbox";
+import { CageSlots } from "./cage";
+import { DriveSandbox, type DriveCageRunOptions } from "./driveSandbox";
 import { driveCageSeccompPath } from "./driveCageSeccomp";
 
 const IMAGE = process.env.CONTAINER_IMAGE ?? "paodo-workspace";

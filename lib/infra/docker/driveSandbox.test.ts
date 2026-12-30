@@ -16,7 +16,8 @@ vi.mock("child_process", async (importOriginal) => ({
   spawn,
 }));
 
-import { CageSlots, DriveSandbox, classifyCageExit, driveCageArgs } from "./driveSandbox";
+import { CageSlots } from "./cage";
+import { DriveSandbox, classifyCageExit, driveCageArgs } from "./driveSandbox";
 import type { IDockerClient } from "./dockerClient";
 
 type FakeProc = EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; kill: ReturnType<typeof vi.fn> };

@@ -4,6 +4,16 @@ import { spawn } from "child_process";
 import { randomUUID } from "crypto";
 import { createLogger } from "../logger";
 import type { IDockerClient } from "./dockerClient";
+import {
+  cageArgs,
+  isDockerRefusal,
+  mountableId,
+  removeCage,
+  StreamHead,
+  sweepCages,
+  volumeMount,
+  type CageSlots,
+} from "./cage";
 import { driveContentSubpath } from "../paths";
 import { watchDiskRoom } from "../storage/diskSpace";
 import {
@@ -24,12 +34,8 @@ const log = createLogger("driveSandbox");
 
 export const DRIVE_MOUNT = "/drive";
 export const WORKSPACE_MOUNT = "/workspace";
-const MANAGED_LABEL = "com.paodo.managed=drive-terminal";
-const VOLUME_LABEL = "com.paodo.volume";
+const CAGE_KIND = "drive-terminal";
 const CAGE_PREFIX = "paodo-drive-";
-// The image's PATH puts pyenv shims first, and its own /home/dev is visible since no home is mounted:
-// the system PATH makes python3 the Debian one, standard library only, and starts it faster.
-const SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /** The workspace's own tree, mounted beside the drive for a transfer. */
 export interface CageWorkspaceMount {
@@ -50,161 +56,32 @@ export interface DriveCageSpec {
   seccompProfile: string;
 }
 
-// volume-subpath follows symlinks anywhere inside the volume, so a mounted path must have no component the
-// agent can create or replace: only an app-made id, one segment, never a folder inside a workspace.
-const MOUNTABLE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-
-export function mountableId(id: string): string {
-  if (!MOUNTABLE_ID.test(id)) throw new Error(`refusing to mount ${JSON.stringify(id)}: not a single app-made id`);
-  return id;
-}
-
-// volume-nocopy: an empty drive mounted on the cage's root-owned working directory would be chowned to root,
-// locking agents out of it for good.
-function volumeMount(volume: string, target: string, subpath: string, readOnly: boolean): string {
-  const mount = `type=volume,source=${volume},target=${target},volume-subpath=${subpath},volume-nocopy`;
-  return readOnly ? `${mount},readonly` : mount;
-}
-
-/** The whole `docker run` argv for one cage. Pure, so every flag the security story rests on is testable. */
+/** The whole `docker run` argv for one drive cage. */
 export function driveCageArgs(spec: DriveCageSpec): string[] {
-  const driveMount = volumeMount(
-    spec.volume,
-    DRIVE_MOUNT,
-    driveContentSubpath(mountableId(spec.driveId)),
-    spec.readOnly,
-  );
-  const workspaceMount = spec.workspace
-    ? [
-        "--mount",
-        volumeMount(spec.volume, WORKSPACE_MOUNT, mountableId(spec.workspace.id), spec.workspace.readOnly),
-        "--label",
-        `com.paodo.workspace-id=${spec.workspace.id}`,
-      ]
-    : [];
-  const command = typeof spec.command === "string" ? ["bash", "-c", spec.command] : [...spec.command];
-  return [
-    "run",
-    "--rm",
-    "--name",
-    spec.name,
-    "--label",
-    MANAGED_LABEL,
-    "--label",
-    `${VOLUME_LABEL}=${spec.volume}`,
-    "--label",
-    `com.paodo.drive-id=${spec.driveId}`,
-    "--pull",
-    "never",
-    // Attached output still streams; this keeps it out of the daemon's json-file log on the host disk.
-    "--log-driver",
-    "none",
-    "--network",
-    "none",
-    "--read-only",
-    "--tmpfs",
-    `/tmp:rw,nosuid,nodev,size=${DRIVE_TERMINAL_TMP_SIZE}`,
-    "--user",
-    "1000:1000",
-    "--cap-drop",
-    "ALL",
-    "--security-opt",
-    "no-new-privileges:true",
-    // Explicit, since a daemon can run unconfined (Docker Desktop does): no links, no namespaces.
-    "--security-opt",
-    `seccomp=${spec.seccompProfile}`,
-    `--memory=${DRIVE_TERMINAL_MEMORY}`,
-    `--memory-swap=${DRIVE_TERMINAL_MEMORY}`,
-    `--cpus=${DRIVE_TERMINAL_CPUS}`,
-    `--pids-limit=${DRIVE_TERMINAL_PIDS}`,
-    // An empty BASH_ENV skips the workspace profile, which would double the start time.
-    "-e",
-    "BASH_ENV=",
-    "-e",
-    "HOME=/tmp",
-    "-e",
-    `PATH=${SYSTEM_PATH}`,
-    "--mount",
-    driveMount,
-    ...workspaceMount,
-    "-w",
-    DRIVE_MOUNT,
-    spec.image,
-    "timeout",
-    "-k",
-    String(DRIVE_TERMINAL_TERM_GRACE_S),
-    String(DRIVE_TERMINAL_TIMEOUT_S),
-    ...command,
-  ];
-}
-
-// Cages running at once across the app. Waiters are served in arrival order; one that gives up (wait
-// over, or its call aborted) leaves the queue so a release never wakes a caller that is gone.
-export class CageSlots {
-  private active = 0;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(private readonly max: number) {}
-
-  acquire(waitMs: number, signal?: AbortSignal): Promise<boolean> {
-    if (signal?.aborted) return Promise.resolve(false);
-    if (this.active < this.max) {
-      this.active += 1;
-      return Promise.resolve(true);
-    }
-    return new Promise((resolve) => {
-      const cleanup = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", giveUp);
-        const index = this.waiters.indexOf(grant);
-        if (index >= 0) this.waiters.splice(index, 1);
-      };
-      const grant = () => {
-        cleanup();
-        this.active += 1;
-        resolve(true);
-      };
-      const giveUp = () => {
-        cleanup();
-        resolve(false);
-      };
-      const timer = setTimeout(giveUp, waitMs);
-      signal?.addEventListener("abort", giveUp, { once: true });
-      this.waiters.push(grant);
-    });
+  const { workspace, volume } = spec;
+  const mounts = [volumeMount(volume, DRIVE_MOUNT, driveContentSubpath(mountableId(spec.driveId)), spec.readOnly)];
+  const labels = [`com.paodo.drive-id=${spec.driveId}`];
+  if (workspace) {
+    mounts.push(volumeMount(volume, WORKSPACE_MOUNT, mountableId(workspace.id), workspace.readOnly));
+    labels.push(`com.paodo.workspace-id=${workspace.id}`);
   }
-
-  release(): void {
-    this.active -= 1;
-    this.waiters.shift()?.();
-  }
-
-  get inUse(): number {
-    return this.active;
-  }
-}
-
-/** Keeps the first `limit` bytes of a stream and counts the rest, so the heap never tracks the output's size. */
-class StreamHead {
-  private readonly chunks: Buffer[] = [];
-  private kept = 0;
-  total = 0;
-
-  constructor(private readonly limit: number) {}
-
-  push(chunk: Buffer): void {
-    this.total += chunk.length;
-    const room = this.limit - this.kept;
-    if (room <= 0) return;
-    // Copied when cut, so the kept slice does not pin the whole chunk it came from.
-    const piece = chunk.length <= room ? chunk : Buffer.from(chunk.subarray(0, room));
-    this.chunks.push(piece);
-    this.kept += piece.length;
-  }
-
-  get head(): Buffer {
-    return Buffer.concat(this.chunks);
-  }
+  return cageArgs({
+    kind: CAGE_KIND,
+    name: spec.name,
+    image: spec.image,
+    volume,
+    labels,
+    mounts,
+    workdir: DRIVE_MOUNT,
+    seccompProfile: spec.seccompProfile,
+    memory: DRIVE_TERMINAL_MEMORY,
+    cpus: DRIVE_TERMINAL_CPUS,
+    pids: DRIVE_TERMINAL_PIDS,
+    tmpSize: DRIVE_TERMINAL_TMP_SIZE,
+    timeoutS: DRIVE_TERMINAL_TIMEOUT_S,
+    termGraceS: DRIVE_TERMINAL_TERM_GRACE_S,
+    command: typeof spec.command === "string" ? ["bash", "-c", spec.command] : spec.command,
+  });
 }
 
 // exited: the command ran to its end, whatever its code. not_started: Docker refused the cage (exit 125 with
@@ -247,14 +124,6 @@ function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
   const err = Buffer.from(stderr);
   return { outcome, code: null, stdout: Buffer.alloc(0), stdoutBytes: 0, stderr: err, stderrBytes: err.length };
 }
-
-// `rm -f` of a cage already removed, or that --rm is removing as it exits.
-const isGone = (stderr: string) => /no such container|already in progress/i.test(stderr);
-// Docker exits 125, or 126/127 when the drive's folder is missing or unreadable, and signs the error
-// `docker:`; a command's own 125-127 (bash: …: command not found) carries no such prefix.
-const DOCKER_REFUSAL_CODES = new Set([125, 126, 127]);
-const isDockerRefusal = (code: number | null, stderr: string) =>
-  code !== null && DOCKER_REFUSAL_CODES.has(code) && /^docker:/.test(stderr);
 
 export type StopReason = "timed_out" | "aborted" | "disk_full";
 
@@ -426,39 +295,23 @@ export class DriveSandbox implements IDriveSandbox {
     });
   }
 
-  /** `rm -f` kills a running cage and removes a created one; it never rejects. */
   private async removeCage(name: string, driveId: string): Promise<void> {
-    const r = await this.docker.cmd("rm", "-f", name).catch((err: Error) => ({ code: 1, stderr: err.message }));
-    if (r.code !== 0 && !isGone(r.stderr)) {
-      log.warn({ event: "drive_terminal_remove_failed", driveId, cage: name, stderr: r.stderr }, "cage removal failed");
+    const stderr = await removeCage(this.docker, name);
+    if (stderr !== null) {
+      log.warn({ event: "drive_terminal_remove_failed", driveId, cage: name, stderr }, "cage removal failed");
     }
   }
 
-  // Boot-time: a cage outlives the app only if the app died mid-call. Scoped to this deployment's
-  // volume, so another deployment on the same daemon keeps its own.
+  /** Boot-time: removes the cages a crashed app left behind. */
   async sweepOrphans(): Promise<void> {
-    const ls = await this.docker.cmd(
-      "ps",
-      "-aq",
-      "--filter",
-      `label=${MANAGED_LABEL}`,
-      "--filter",
-      `label=${VOLUME_LABEL}=${this.opts.volume()}`,
-    );
-    if (ls.code !== 0) {
-      log.warn({ event: "drive_terminal_sweep_failed", stderr: ls.stderr }, "could not list orphaned drive cages");
-      return;
+    const swept = await sweepCages(this.docker, CAGE_KIND, this.opts.volume());
+    if ("failed" in swept) {
+      log.warn(
+        { event: "drive_terminal_sweep_failed", step: swept.failed, stderr: swept.stderr },
+        "could not remove orphaned drive cages",
+      );
+    } else if (swept.removed) {
+      log.info({ event: "drive_terminal_orphans_removed", count: swept.removed }, "removed orphaned drive cages");
     }
-    const ids = ls.stdout
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!ids.length) return;
-    const rm = await this.docker.cmd("rm", "-f", ...ids);
-    if (rm.code !== 0) {
-      log.warn({ event: "drive_terminal_sweep_failed", stderr: rm.stderr }, "could not remove orphaned drive cages");
-      return;
-    }
-    log.info({ event: "drive_terminal_orphans_removed", count: ids.length }, "removed orphaned drive cages");
   }
 }
