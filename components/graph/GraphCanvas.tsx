@@ -18,7 +18,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { FloatingConnectionLine, FloatingEdge } from "./FloatingEdge";
-import { DriveNode, WorkspaceNode } from "./GraphNodes";
+import { DriveNode, McpServerNode, WorkspaceNode } from "./GraphNodes";
 import { SNAP_GRID } from "./grid";
 import { NO_RUNNING, RunningWorkspacesContext } from "./runningWorkspaces";
 
@@ -36,7 +36,7 @@ interface GraphCanvasProps {
 }
 
 export default function GraphCanvas({ runningWorkspaceIds, ...props }: GraphCanvasProps) {
-  const nodeTypes = useMemo(() => ({ workspace: WorkspaceNode, drive: DriveNode }), []);
+  const nodeTypes = useMemo(() => ({ workspace: WorkspaceNode, drive: DriveNode, "mcp-server": McpServerNode }), []);
   const edgeTypes = useMemo(() => ({ floating: FloatingEdge }), []);
 
   return (

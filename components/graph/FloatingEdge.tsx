@@ -27,8 +27,8 @@ export function FloatingEdge({ id, source, target, markerEnd, style }: EdgeProps
   return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} interactionWidth={20} />;
 }
 
-// Drag preview while drawing a connection: drives float from the nearest border (matching a
-// committed drive edge), workspaces start at the dragged handle so input/output stays meaningful.
+// Drag preview while drawing a connection: resources float from the nearest border (matching a
+// committed resource link), workspaces start at the dragged handle so input/output stays meaningful.
 export function FloatingConnectionLine({
   fromX,
   fromY,
@@ -39,11 +39,11 @@ export function FloatingConnectionLine({
 }: ConnectionLineComponentProps) {
   if (!fromNode) return null;
 
-  const isDrive = fromNode.type === "drive";
+  const isResource = fromNode.type !== "workspace";
   let sx = fromX;
   let sy = fromY;
   let sourcePos = fromPosition;
-  if (isDrive) {
+  if (isResource) {
     const params = getEdgeParams(fromNode, {
       internals: { positionAbsolute: { x: toX, y: toY } },
       measured: { width: 1, height: 1 },

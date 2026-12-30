@@ -1,16 +1,16 @@
 "use client";
 
 // Editable graph-document state: what is on the canvas, what changed, and the save transaction.
-// The rules it applies live in sibling modules (connectionRules, buildGraph, driveSync, graphApi).
+// The rules it applies live in sibling modules (connectionRules, buildGraph, linkSync, graphApi).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEdgesState, useNodesState, type Connection, type Edge, type Node } from "@xyflow/react";
 import * as api from "./graphApi";
-import { type DriveConnectionItem } from "./graphApi";
+import type { ResourceLink } from "./graphApi";
 import { buildEdges, buildNodes, driveNode, nextFreeCell, storedPositions } from "./buildGraph";
 import { applyConnection, resolveConnection } from "./connectionRules";
-import { syncDrives } from "./driveSync";
+import { syncLinks } from "./linkSync";
 import { useNodePlacement } from "./useNodePlacement";
-import { driveDeleteWarning, isDriveEdge, isDriveNode } from "./types";
+import { driveDeleteWarning, edgeResourceKind, isDriveNode, resourceKind } from "./types";
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count > 1 ? "s" : ""}`;
 
@@ -31,7 +31,7 @@ export function useGraphDocument({ showError }: GraphDocumentOptions) {
   const [saved, setSaved] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [pendingDriveDeletes, setPendingDriveDeletes] = useState<Node[]>([]);
-  const savedDriveConnectionsRef = useRef<Map<string, DriveConnectionItem>>(new Map());
+  const savedLinksRef = useRef<Map<string, ResourceLink>>(new Map());
   const nodesRef = useRef<Node[]>([]);
   const edgesRef = useRef<Edge[]>([]);
 
@@ -48,8 +48,18 @@ export function useGraphDocument({ showError }: GraphDocumentOptions) {
 
   // Derived from `nodes` rather than tracked separately, so a drive removed from the canvas (even
   // before the delete is saved) stops counting as a drive immediately instead of until the next save.
-  const driveIds = useMemo(() => new Set(nodes.filter(isDriveNode).map((node) => node.id)), [nodes]);
+  const resourceKinds = useMemo(
+    () =>
+      new Map(
+        nodes.flatMap((node) => {
+          const kind = resourceKind(node);
+          return kind ? [[node.id, kind] as const] : [];
+        }),
+      ),
+    [nodes],
+  );
 
+  // Only drives and links can be deleted here: workspaces and MCP servers have their own pages for that.
   const selection = useMemo(() => {
     const drives = nodes.filter((node) => node.selected && isDriveNode(node));
     const links = edges.filter((edge) => edge.selected);
@@ -87,10 +97,10 @@ export function useGraphDocument({ showError }: GraphDocumentOptions) {
     setReady(false);
     api
       .fetchGraphDocument()
-      .then(({ workspaces, graph, drives, connections }) => {
-        setNodes(buildNodes({ workspaces, drives, graph }));
-        savedDriveConnectionsRef.current = new Map(connections.map((connection) => [connection.id, connection]));
-        setEdges(buildEdges(graph, connections, workspaces));
+      .then(({ workspaces, graph, drives, mcpServers, links }) => {
+        setNodes(buildNodes({ workspaces, drives, mcpServers, graph }));
+        savedLinksRef.current = new Map(links.map((link) => [link.id, link]));
+        setEdges(buildEdges(graph, links, workspaces));
         setReady(true);
       })
       .catch((error: unknown) => {
@@ -107,7 +117,7 @@ export function useGraphDocument({ showError }: GraphDocumentOptions) {
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      const outcome = resolveConnection(connection, { driveIds, edges: edgesRef.current });
+      const outcome = resolveConnection(connection, { resourceKinds, edges: edgesRef.current });
       if (outcome.kind === "ignored") return;
       if (outcome.kind === "rejected") {
         showError(outcome.message);
@@ -116,12 +126,12 @@ export function useGraphDocument({ showError }: GraphDocumentOptions) {
       setEdges((current) => applyConnection(outcome, current));
       markDirty();
     },
-    [driveIds, markDirty, setEdges, showError],
+    [resourceKinds, markDirty, setEdges, showError],
   );
 
   const persist = useCallback(async () => {
     const workspaceEdges = edgesRef.current
-      .filter((edge) => !isDriveEdge(edge))
+      .filter((edge) => !edgeResourceKind(edge))
       .map((edge) => ({ id: edge.id, source: edge.source, target: edge.target }));
     const stored = await api.saveGraph(workspaceEdges, storedPositions(nodesRef.current));
     // Save mints new ids, so a freshly drawn edge returns under one the canvas hasn't seen; workspace
@@ -131,10 +141,10 @@ export function useGraphDocument({ showError }: GraphDocumentOptions) {
       const id = stored[index]?.id;
       if (id && id !== sent.id) renamed.set(sent.id, id);
     });
-    const links = await syncDrives({
+    const links = await syncLinks({
       edges: edgesRef.current,
-      saved: savedDriveConnectionsRef.current,
-      pendingDeletes: pendingDriveDeletes,
+      saved: savedLinksRef.current,
+      pendingDriveDeletes,
       onDriveDeleted: (driveId) =>
         setPendingDriveDeletes((current) => current.filter((candidate) => candidate.id !== driveId)),
     });

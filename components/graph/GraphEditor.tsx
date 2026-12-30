@@ -10,7 +10,7 @@ import DriveForm from "./DriveForm";
 import GraphCanvas from "./GraphCanvas";
 import GraphToolbar from "./GraphToolbar";
 import UnsavedChangesModal from "./UnsavedChangesModal";
-import { isDriveNode } from "./types";
+import { resourceKind } from "./types";
 import { useGraphDocument } from "./useGraphDocument";
 import { useNavigationGuard } from "./useNavigationGuard";
 import { useRunningWorkspaces } from "./useRunningWorkspaces";
@@ -42,7 +42,9 @@ export default function GraphEditor() {
 
   const onNodeDoubleClick = useCallback(
     (_: React.MouseEvent, node: Node) => {
-      guardedNavigate(isDriveNode(node) ? `/drive/${node.id}` : `/workspace/${node.id}`);
+      const kind = resourceKind(node);
+      const section = kind === "mcp-server" ? "mcp-servers" : (kind ?? "workspace");
+      guardedNavigate(`/${section}/${node.id}`);
     },
     [guardedNavigate],
   );
