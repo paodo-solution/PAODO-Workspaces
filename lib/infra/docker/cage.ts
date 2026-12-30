@@ -1,5 +1,7 @@
 // What every throwaway container for untrusted code shares: its isolation flags, the ceiling on how many run at
 // once, and its removal. drive_terminal's cage is driveSandbox.ts, an MCP server's is mcpServerSandbox.ts.
+import type { ChildProcess } from "child_process";
+import { watchDiskRoom } from "../storage/diskSpace";
 import type { IDockerClient } from "./dockerClient";
 
 const VOLUME_LABEL = "com.paodo.volume";
@@ -40,6 +42,8 @@ export interface CageSpec {
   cpus: string;
   pids: number;
   tmpSize: string;
+  /** More in-memory folders, as `--tmpfs` values. */
+  tmpfs?: string[];
   /** Keeps stdin open, for a cage the app talks to. */
   interactive?: boolean;
   /** `timeout`, inside the cage, is what stops the command. */
@@ -68,6 +72,7 @@ export function cageArgs(spec: CageSpec): string[] {
     "--read-only",
     "--tmpfs",
     `/tmp:rw,nosuid,nodev,size=${spec.tmpSize}`,
+    ...(spec.tmpfs ?? []).flatMap((mount) => ["--tmpfs", mount]),
     "--user",
     "1000:1000",
     "--cap-drop",
@@ -176,6 +181,67 @@ const isGone = (stderr: string) => /no such container|already in progress/i.test
 const DOCKER_REFUSAL_CODES = new Set([125, 126, 127]);
 export const isDockerRefusal = (code: number | null, stderr: string) =>
   code !== null && DOCKER_REFUSAL_CODES.has(code) && /^docker:/.test(stderr);
+
+export type StopReason = "timed_out" | "aborted" | "disk_full";
+
+/** How one cage's command ended. */
+export interface CageEnd {
+  code: number | null;
+  /** Set when the app stopped it. */
+  stoppedBy: StopReason | null;
+  elapsedMs: number;
+  spawnError?: string;
+}
+
+export interface CageWatch {
+  killAfterMs: number;
+  signal?: AbortSignal;
+  /** For a cage that can write: stops it once the disk loses its headroom. */
+  disk?: { hasRoom: () => Promise<boolean>; pollMs: number };
+  /** Removes the cage, once a stop has killed its client. */
+  remove: () => Promise<void>;
+}
+
+// Follows a `docker run` client to its end. Stopping kills the client, which alone creates then starts the cage:
+// one not started yet never will be, and `remove` takes whatever Docker did make, running or not.
+export function superviseCage(proc: ChildProcess, watch: CageWatch): Promise<CageEnd> {
+  const { signal, disk } = watch;
+  const startedAt = Date.now();
+  return new Promise((resolve) => {
+    // Each stop trigger leaves its cleanup here; finish runs them all once the client has exited.
+    const cleanups: Array<() => void> = [];
+    let stoppedBy: StopReason | null = null;
+    const stop = (reason: StopReason) => {
+      if (stoppedBy) return;
+      stoppedBy = reason;
+      proc.kill("SIGKILL");
+    };
+
+    const deadline = setTimeout(() => stop("timed_out"), watch.killAfterMs);
+    deadline.unref?.();
+    cleanups.push(() => clearTimeout(deadline));
+    const onAbort = () => stop("aborted");
+    if (signal?.aborted) onAbort();
+    else {
+      signal?.addEventListener("abort", onAbort, { once: true });
+      cleanups.push(() => signal?.removeEventListener("abort", onAbort));
+    }
+    if (disk) cleanups.push(watchDiskRoom(disk.hasRoom, disk.pollMs, () => stop("disk_full")));
+
+    let settled = false;
+    const finish = (code: number | null, spawnError?: string) => {
+      if (settled) return;
+      settled = true;
+      for (const cleanup of cleanups) cleanup();
+      const end: CageEnd = { code, stoppedBy, elapsedMs: Date.now() - startedAt, spawnError };
+      // A stopped call keeps its slot until its cage is gone, so it can never run beyond the ceiling.
+      if (stoppedBy) void watch.remove().then(() => resolve(end));
+      else resolve(end);
+    };
+    proc.on("close", (code) => finish(code));
+    proc.on("error", (err) => finish(null, err.message));
+  });
+}
 
 /** `rm -f` kills a running cage and removes a created one. Answers why it failed, or null; it never rejects. */
 export async function removeCage(docker: IDockerClient, name: string): Promise<string | null> {

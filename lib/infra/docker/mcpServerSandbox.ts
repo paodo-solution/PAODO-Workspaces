@@ -29,8 +29,9 @@ import {
   volumeMount,
   type CageSlots,
 } from "./cage";
+import { LineReader, parseCageMessage } from "./cageMessages";
 import type { IDockerClient } from "./dockerClient";
-import { LAUNCHER, MESSAGE_PREFIX, SERVER_MOUNT, type LauncherCall, type LauncherMessage } from "./mcpServerLauncher";
+import { LAUNCHER, SERVER_MOUNT, type LauncherCall, type LauncherMessage } from "./mcpServerLauncher";
 
 const log = createLogger("mcpServerSandbox");
 
@@ -120,15 +121,10 @@ interface PendingCall {
 
 /** Shapes from the cage are checked: its code can write anything on the stream. */
 function parseMessage(line: string): LauncherMessage | null {
-  if (!line.startsWith(MESSAGE_PREFIX)) return null;
-  let message: Record<string, unknown>;
-  try {
-    message = JSON.parse(line.slice(MESSAGE_PREFIX.length)) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-  const { type, id, functions } = message ?? {};
-  const error = String(message?.error ?? "").slice(0, MCP_TOOL_MAX_ERROR_CHARS);
+  const message = parseCageMessage(line);
+  if (!message) return null;
+  const { type, id, functions } = message;
+  const error = String(message.error ?? "").slice(0, MCP_TOOL_MAX_ERROR_CHARS);
   if (type === "ready" && Array.isArray(functions)) return { type, functions: functions.map(String) };
   if (type === "load_failed") return { type, error };
   if (type === "result" && typeof id === "number") return { type, id, result: message.result };
@@ -144,8 +140,6 @@ class McpServerSession implements IMcpServerSession {
   private readonly pending = new Map<number, PendingCall>();
   private readonly stderr = new StreamHead(STDERR_SAMPLE_BYTES);
   private nextId = 1;
-  private line: Buffer[] = [];
-  private lineBytes = 0;
   private stopping = false;
   private onLoaded: ((message: LauncherMessage | null) => void) | undefined;
   private readonly gone: Promise<void>;
@@ -157,7 +151,12 @@ class McpServerSession implements IMcpServerSession {
     release: () => void,
     private readonly signal?: AbortSignal,
   ) {
-    proc.stdout.on("data", (chunk: Buffer) => this.read(chunk));
+    const lines = new LineReader(
+      MAX_LINE_BYTES,
+      (line) => this.receive(line),
+      () => this.stopFlood(),
+    );
+    proc.stdout.on("data", (chunk: Buffer) => lines.push(chunk));
     proc.stderr.on("data", (chunk: Buffer) => this.stderr.push(chunk));
     // A cage that is going away breaks its pipes; the close event below is what reports it.
     for (const stream of [proc.stdin, proc.stdout, proc.stderr]) stream.on("error", () => {});
@@ -241,28 +240,8 @@ class McpServerSession implements IMcpServerSession {
     this.onLoaded?.(null);
   }
 
-  // Lines are joined as bytes, so a character cut between two chunks survives.
-  private read(chunk: Buffer): void {
-    let start = 0;
-    for (let end = chunk.indexOf(10); end !== -1; end = chunk.indexOf(10, start)) {
-      this.append(chunk.subarray(start, end));
-      const line = Buffer.concat(this.line).toString("utf-8");
-      this.line = [];
-      this.lineBytes = 0;
-      this.receive(line);
-      start = end + 1;
-    }
-    this.append(chunk.subarray(start));
-  }
-
-  private append(piece: Buffer): void {
-    this.lineBytes += piece.length;
-    if (this.lineBytes <= MAX_LINE_BYTES) {
-      this.line.push(piece);
-      return;
-    }
-    // The launcher never writes a line this long: the server's code is flooding the stream.
-    this.line = [];
+  /** The launcher never writes a line past the ceiling: the server's code is flooding the stream. */
+  private stopFlood(): void {
     if (this.stopping) return;
     log.warn({ event: "mcp_server_output_flood", outcome: "cage_stopped", folder: this.folder }, "output flood");
     this.stop("interrupted");

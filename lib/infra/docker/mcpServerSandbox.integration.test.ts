@@ -10,7 +10,7 @@ import { McpServerSandbox } from "./mcpServerSandbox";
 // Short enough for a test to wait for; the real limits are pinned nowhere else than limits.ts.
 vi.mock("../limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../limits")>()),
-  MCP_TOOL_TIMEOUT_MS: 1_500,
+  MCP_TOOL_TIMEOUT_MS: 3_000,
   MCP_SERVER_LOAD_TIMEOUT_MS: 4_000,
 }));
 

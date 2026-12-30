@@ -10,12 +10,13 @@ import {
   mountableId,
   removeCage,
   StreamHead,
+  superviseCage,
   sweepCages,
   volumeMount,
+  type CageEnd,
   type CageSlots,
 } from "./cage";
 import { driveContentSubpath } from "../paths";
-import { watchDiskRoom } from "../storage/diskSpace";
 import {
   DRIVE_TERMINAL_CPUS,
   DRIVE_TERMINAL_DISK_POLL_MS,
@@ -125,19 +126,15 @@ function emptyResult(outcome: DriveCageOutcome, stderr = ""): DriveCageResult {
   return { outcome, code: null, stdout: Buffer.alloc(0), stdoutBytes: 0, stderr: err, stderrBytes: err.length };
 }
 
-export type StopReason = "timed_out" | "aborted" | "disk_full";
-
-export interface CageExit {
-  code: number | null;
-  stoppedBy: StopReason | null;
-  elapsedMs: number;
-  stderr: string;
-  spawnError?: string;
-}
-
 // The command can exit 124-127 or 137 itself: 124/137 mean `timeout` only once it could have fired,
 // and 125-127 mean Docker refused the cage only when Docker says so.
-export function classifyCageExit({ code, stoppedBy, elapsedMs, stderr, spawnError }: CageExit): DriveCageOutcome {
+export function classifyCageExit({
+  code,
+  stoppedBy,
+  elapsedMs,
+  stderr,
+  spawnError,
+}: CageEnd & { stderr: string }): DriveCageOutcome {
   if (stoppedBy) return stoppedBy;
   if (spawnError || isDockerRefusal(code, stderr)) return "not_started";
   const couldTimeOut = elapsedMs >= DRIVE_TERMINAL_TIMEOUT_S * 1000;
@@ -185,7 +182,7 @@ export class DriveSandbox implements IDriveSandbox {
     }
   }
 
-  private runCage(
+  private async runCage(
     driveId: string,
     command: DriveCageSpec["command"],
     { readOnly, workspace, signal }: DriveCageRunOptions,
@@ -205,94 +202,48 @@ export class DriveSandbox implements IDriveSandbox {
         seccompProfile: this.opts.seccompProfile(),
       });
     } catch (err) {
-      return Promise.resolve(emptyResult("not_started", err instanceof Error ? err.message : String(err)));
+      return emptyResult("not_started", err instanceof Error ? err.message : String(err));
     }
-    const startedAt = Date.now();
+    let proc: ReturnType<typeof spawn>;
+    try {
+      proc = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"] });
+    } catch (err) {
+      return emptyResult("not_started", err instanceof Error ? err.message : String(err));
+    }
+    const stdout = new StreamHead(MAX_INLINE_BYTES);
+    const stderr = new StreamHead(STDERR_SAMPLE_BYTES);
+    proc.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
+    proc.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
+    proc.stdout?.on("error", () => {});
+    proc.stderr?.on("error", () => {});
 
-    return new Promise((resolve) => {
-      let proc: ReturnType<typeof spawn>;
-      try {
-        proc = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"] });
-      } catch (err) {
-        resolve(emptyResult("not_started", err instanceof Error ? err.message : String(err)));
-        return;
-      }
-      const stdout = new StreamHead(MAX_INLINE_BYTES);
-      const stderr = new StreamHead(STDERR_SAMPLE_BYTES);
-      proc.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
-      proc.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
-      proc.stdout?.on("error", () => {});
-      proc.stderr?.on("error", () => {});
-
-      // Each stop trigger leaves its cleanup here; finish runs them all once the client has exited.
-      const cleanups: Array<() => void> = [];
-      let stoppedBy: StopReason | null = null;
-      // The client, which alone creates then starts the cage, dies at once: a cage not started yet never
-      // will be, and finish removes whatever Docker did make, running or not.
-      const stop = (reason: StopReason) => {
-        if (stoppedBy) return;
-        stoppedBy = reason;
-        proc.kill("SIGKILL");
-      };
-
-      const deadline = setTimeout(() => stop("timed_out"), DRIVE_TERMINAL_KILL_AFTER_MS);
-      deadline.unref?.();
-      cleanups.push(() => clearTimeout(deadline));
-      const onAbort = () => stop("aborted");
-      if (signal?.aborted) onAbort();
-      else {
-        signal?.addEventListener("abort", onAbort, { once: true });
-        cleanups.push(() => signal?.removeEventListener("abort", onAbort));
-      }
-      // Mid-run counterpart of the check in run(): a writable mount can fill the disk while the command runs.
-      if (writes) {
-        cleanups.push(
-          watchDiskRoom(
-            () => this.diskRoom(driveId),
-            DRIVE_TERMINAL_DISK_POLL_MS,
-            () => stop("disk_full"),
-          ),
-        );
-      }
-
-      let settled = false;
-      const finish = (code: number | null, spawnError?: string) => {
-        if (settled) return;
-        settled = true;
-        for (const cleanup of cleanups) cleanup();
-        const outcome = classifyCageExit({
-          code,
-          stoppedBy,
-          elapsedMs: Date.now() - startedAt,
-          stderr: stderr.head.toString(),
-          spawnError,
-        });
-        if (outcome === "not_started") {
-          log.warn(
-            {
-              event: "drive_terminal_not_started",
-              outcome: "command_not_started",
-              driveId,
-              stderr: stderr.head.toString(),
-            },
-            "docker refused the drive_terminal cage",
-          );
-        }
-        const result: DriveCageResult = {
-          outcome,
-          code,
-          stdout: stdout.head,
-          stdoutBytes: stdout.total,
-          stderr: spawnError ? Buffer.from(spawnError) : stderr.head,
-          stderrBytes: spawnError ? Buffer.byteLength(spawnError) : stderr.total,
-        };
-        // A stopped call keeps its slot until its cage is gone, so it can never run beyond the ceiling.
-        if (stoppedBy) void this.removeCage(name, driveId).then(() => resolve(result));
-        else resolve(result);
-      };
-      proc.on("close", (code) => finish(code));
-      proc.on("error", (err) => finish(null, err.message));
+    const end = await superviseCage(proc, {
+      killAfterMs: DRIVE_TERMINAL_KILL_AFTER_MS,
+      signal,
+      ...(writes ? { disk: { hasRoom: () => this.diskRoom(driveId), pollMs: DRIVE_TERMINAL_DISK_POLL_MS } } : {}),
+      remove: () => this.removeCage(name, driveId),
     });
+    const { code, spawnError } = end;
+    const outcome = classifyCageExit({ ...end, stderr: stderr.head.toString() });
+    if (outcome === "not_started") {
+      log.warn(
+        {
+          event: "drive_terminal_not_started",
+          outcome: "command_not_started",
+          driveId,
+          stderr: stderr.head.toString(),
+        },
+        "docker refused the drive_terminal cage",
+      );
+    }
+    return {
+      outcome,
+      code,
+      stdout: stdout.head,
+      stdoutBytes: stdout.total,
+      stderr: spawnError ? Buffer.from(spawnError) : stderr.head,
+      stderrBytes: spawnError ? Buffer.byteLength(spawnError) : stderr.total,
+    };
   }
 
   private async removeCage(name: string, driveId: string): Promise<void> {

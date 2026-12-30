@@ -1,10 +1,9 @@
 // The program an MCP server's cage runs: it loads run.ts, then answers calls, one JSON message per line. It shares
 // a process with the server's own code, so the app trusts nothing it says beyond what that code could answer.
 import { MCP_TOOL_MAX_ERROR_CHARS, MCP_TOOL_MAX_RESULT_BYTES } from "../limits";
+import { MESSAGE_PREFIX } from "./cageMessages";
 
 export const SERVER_MOUNT = "/server";
-/** Starts every message, to tell it from what a child process of a tool may print on the same stream. */
-export const MESSAGE_PREFIX = "@paodo ";
 
 export type LauncherMessage =
   | { type: "ready"; functions: string[] }
