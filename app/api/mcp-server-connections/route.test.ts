@@ -68,4 +68,13 @@ describe("MCP server links", () => {
     await servers.deleteMcpServer(crm.id);
     expect(await list()).toMatchObject([{ mcpServerId: erp.id }]);
   });
+
+  it("still deletes a server when the links cannot be read, and leaves their file as it is", async () => {
+    const { id } = servers.createMcpServer("crm");
+    const file = path.join(ROOT, ".mcp-server-connections.json");
+    fs.writeFileSync(file, "[{");
+    expect(await servers.deleteMcpServer(id)).toBe(true);
+    expect(servers.listMcpServers()).toEqual([]);
+    expect(fs.readFileSync(file, "utf-8")).toBe("[{");
+  });
 });

@@ -2,7 +2,10 @@
 // the server registry.
 import { mintConnectionId } from "../connections/ids";
 import { atomicSaveJson, readJsonList } from "../infra/jsonPersist";
+import { createLogger } from "../infra/logger";
 import { mcpServerConnectionsFile } from "../infra/paths";
+
+const log = createLogger("mcpServerConnections");
 
 export interface McpServerConnection {
   id: string;
@@ -41,11 +44,29 @@ function removeWhere(matches: (connection: McpServerConnection) => boolean): boo
 
 export const removeMcpServerConnection = (id: string): boolean => removeWhere((connection) => connection.id === id);
 
+// Called mid-deletion: throwing on an unreadable file would block deleting every workspace and server. A link
+// left behind points at an id that is never reused, so it gives nobody access.
+function forgetLinks(matches: (connection: McpServerConnection) => boolean, context: Record<string, string>): void {
+  try {
+    removeWhere(matches);
+  } catch (err) {
+    log.error(
+      {
+        event: "mcp_server_links_cleanup_failed",
+        outcome: "stale_links_may_remain",
+        err,
+        filePath: CONNECTIONS_FILE,
+        ...context,
+      },
+      "failed to remove MCP server links",
+    );
+  }
+}
+
 /** Remove every link of a deleted MCP server. */
-export const disconnectMcpServer = (mcpServerId: string): boolean =>
-  removeWhere((connection) => connection.mcpServerId === mcpServerId);
+export const disconnectMcpServer = (mcpServerId: string): void =>
+  forgetLinks((connection) => connection.mcpServerId === mcpServerId, { mcpServerId });
 
 /** Remove every link of a deleted workspace. */
-export const disconnectWorkspace = (workspaceId: string): void => {
-  removeWhere((connection) => connection.workspaceId === workspaceId);
-};
+export const disconnectWorkspace = (workspaceId: string): void =>
+  forgetLinks((connection) => connection.workspaceId === workspaceId, { workspaceId });
