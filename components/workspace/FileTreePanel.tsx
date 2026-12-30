@@ -285,12 +285,12 @@ export default function FileTreePanel({
             loadingDirs={slowLoadingDirs}
             dirErrors={operations.dirErrors}
             retryLoad={operations.loadChildren}
-            selection={{
-              activePath: selectedPath,
+            activePath={selectedPath}
+            onOpen={onFileSelect}
+            checks={{
               selected: selection.selected,
               select: selection.handleSelect,
               selectRange: (path) => selection.selectRangeTo(operations.tree, expanded, path),
-              pick: onFileSelect,
             }}
             move={{
               draggedNodes: treeMove.draggedNodes,
