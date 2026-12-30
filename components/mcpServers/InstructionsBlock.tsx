@@ -9,7 +9,7 @@ import type { McpServerDetails } from "@/lib/operations/mcpServers/manage";
 
 /** The server's instructions, saved to mcp-server.json. Key it by server id. */
 export default function InstructionsBlock({ server }: { server: AsyncResource<McpServerDetails> }) {
-  const { instructions, save, failed } = useMcpInstructions(server.data);
+  const { instructions, save, error } = useMcpInstructions(server.data);
 
   if (instructions === null) {
     return (
@@ -40,9 +40,9 @@ export default function InstructionsBlock({ server }: { server: AsyncResource<Mc
         placeholder="When and how should agents use this MCP server?"
         onChange={save}
       />
-      {failed && (
+      {error && (
         <div role="alert" className="text-xs text-danger mt-1">
-          Couldn’t save the instructions.
+          {error}
         </div>
       )}
     </>

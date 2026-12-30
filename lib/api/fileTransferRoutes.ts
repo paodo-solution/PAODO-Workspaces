@@ -89,6 +89,7 @@ export async function putFileTransfer(
       Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]),
       {
         ...(versioning ? { beforeApply: () => versioning.beforeApply() } : {}),
+        ...(be.checkTransfer ? { check: be.checkTransfer } : {}),
       },
     );
   } catch (err) {

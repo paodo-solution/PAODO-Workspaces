@@ -1,4 +1,4 @@
-// One file of an MCP server. Read only: the screen shows the files, and the CLI will be what writes them.
+// One file of an MCP server. Read only: files are saved together, through files/transfer, which checks them.
 export const runtime = "nodejs";
 
 import { NextResponse } from "next/server";

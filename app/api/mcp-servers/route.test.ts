@@ -4,6 +4,9 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { NextRequest } from "next/server";
+import tar from "tar-stream";
+import { buffer } from "stream/consumers";
+import { EXAMPLE_TOOL } from "@/lib/mcpServers/requirements";
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-servers-test-"));
 const REGISTRY = path.join(ROOT, ".mcp-servers.json");
@@ -13,6 +16,7 @@ let collection: typeof import("./route");
 let member: typeof import("./[id]/route");
 let files: typeof import("./[id]/files/route");
 let content: typeof import("./[id]/files/content/route");
+let transfer: typeof import("./[id]/files/transfer/route");
 
 // The store reads WORKSPACES_ROOT when it loads, so each test starts from an empty root and fresh modules.
 beforeEach(async () => {
@@ -20,11 +24,12 @@ beforeEach(async () => {
   fs.mkdirSync(ROOT, { recursive: true });
   vi.stubEnv("WORKSPACES_ROOT", ROOT);
   vi.resetModules();
-  [collection, member, files, content] = await Promise.all([
+  [collection, member, files, content, transfer] = await Promise.all([
     import("./route"),
     import("./[id]/route"),
     import("./[id]/files/route"),
     import("./[id]/files/content/route"),
+    import("./[id]/files/transfer/route"),
   ]);
 });
 
@@ -155,6 +160,82 @@ describe("the tools of an MCP server", () => {
   });
 });
 
+/** Sends files the way a push does: one tar, applied onto the server's folder. */
+async function save(id: string, entries: Record<string, unknown>) {
+  const pack = tar.pack();
+  pack.entry({ name: "payload", type: "directory" });
+  for (const [name, value] of Object.entries(entries)) {
+    pack.entry({ name: `payload/${name}` }, typeof value === "string" ? value : JSON.stringify(value));
+  }
+  pack.finalize();
+  const body = new Uint8Array(await buffer(pack as unknown as NodeJS.ReadableStream));
+  const headers = { "Content-Type": "application/x-tar" };
+  return transfer.PUT(
+    new NextRequest("http://x/api/mcp-servers/files/transfer?dest=.", { method: "PUT", body, headers }),
+    at(id),
+  );
+}
+
+describe("saving an MCP server's files", () => {
+  const instructions = { instructions: "Dates." };
+  const run = "export const tools = { days_between: () => ({ days: 1 }) };\n";
+  const snapshot = (id: string) =>
+    ["mcp-server.json", "run.ts", "tools.json"].map((name) => fs.readFileSync(fileOf(id, name), "utf-8"));
+
+  it("saves a complete server, free files included", async () => {
+    const { id } = await created("crm");
+    const res = await save(id, {
+      "mcp-server.json": instructions,
+      "tools.json": { tools: [EXAMPLE_TOOL] },
+      "run.ts": run,
+      "lib/dates.ts": "export {};\n",
+    });
+    expect(res.status).toBe(200);
+    expect(fs.readFileSync(fileOf(id, "run.ts"), "utf-8")).toBe(run);
+    expect(fs.existsSync(fileOf(id, "lib/dates.ts"))).toBe(true);
+    expect((await (await read(id)).json()).tools).toMatchObject([{ name: "days_between" }]);
+  });
+
+  it("saves nothing when a tool is incomplete, and says what to fix with an example", async () => {
+    const { id } = await created("crm");
+    const before = snapshot(id);
+    const { title: _title, outputSchema: _output, ...incomplete } = EXAMPLE_TOOL;
+    const res = await save(id, {
+      "mcp-server.json": instructions,
+      "tools.json": { tools: [incomplete] },
+      "run.ts": run,
+      "lib/dates.ts": "export {};\n",
+    });
+    expect(res.status).toBe(400);
+    const refusal = await res.json();
+    expect(refusal).toMatchObject({ code: "MCP_SERVER_FILES_INVALID", details: { exampleTool: EXAMPLE_TOOL } });
+    expect(refusal.details.problems).toEqual([
+      'tools.json: tool "days_between": title is missing',
+      'tools.json: tool "days_between": outputSchema is missing',
+    ]);
+    expect(snapshot(id)).toEqual(before);
+    expect(fs.existsSync(fileOf(id, "lib"))).toBe(false);
+    expect(fs.readdirSync(path.join(ROOT, ".mcp-servers"))).toEqual([id]);
+  });
+
+  it("judges the files sent together with those already there", async () => {
+    const { id } = await created("crm");
+    expect((await save(id, { "tools.json": { tools: [EXAMPLE_TOOL] } })).status).toBe(400);
+    expect((await save(id, { "mcp-server.json": instructions })).status).toBe(200);
+    expect((await save(id, { "tools.json": { tools: [EXAMPLE_TOOL] } })).status).toBe(200);
+    expect((await save(id, { "mcp-server.json": { instructions: "" } })).status).toBe(400);
+  });
+
+  it("refuses to empty the instructions on screen while there are tools", async () => {
+    const { id } = await created("crm");
+    await save(id, { "mcp-server.json": instructions, "tools.json": { tools: [EXAMPLE_TOOL] } });
+    const res = await patch(id, { instructions: " " });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("An MCP server with tools needs instructions.");
+    expect(await (await read(id)).json()).toMatchObject(instructions);
+  });
+});
+
 describe("deleting an MCP server", () => {
   it("removes its files and leaves the others", async () => {
     const { id } = await created("crm");
@@ -174,6 +255,7 @@ it("answers 404 for an unknown server, and 400 for a path outside its folder", a
     remove("nope"),
     files.GET(request(), at("nope")),
     content.GET(request("?path=run.ts"), at("nope")),
+    save("nope", {}),
   ];
   for (const res of await Promise.all(missing)) expect(res.status).toBe(404);
   expect((await content.GET(request("?path=../../.mcp-servers.json"), at(id))).status).toBe(400);

@@ -63,7 +63,12 @@ export async function updateMcpServer(id: string, input: Record<string, unknown>
   }
   if (others.length === 0 && field === "instructions") {
     const instructions = requireInstructions(input.instructions);
-    await writeInstructions(store.mcpServerDir(id), instructions);
+    const dir = store.mcpServerDir(id);
+    // The same rule as saving the files (lib/mcpServers/requirements.ts): tools need instructions.
+    if (!instructions && (await readTools(dir))?.length) {
+      throw new AppError("INVALID_REQUEST", "An MCP server with tools needs instructions.", { field: "instructions" });
+    }
+    await writeInstructions(dir, instructions);
     return { ok: true, mcpServerId: id, applied: { instructions } };
   }
   throw new AppError("INVALID_REQUEST", `send exactly one of: ${UPDATABLE_FIELDS.join(", ")}`, {

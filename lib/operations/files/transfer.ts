@@ -11,7 +11,16 @@ import { AppError } from "@/lib/errors/appError";
 import { readTransferEntries } from "@/lib/files/entries";
 import { Fanout, MAX_CONCURRENT_WALKS, openFileLimiter, settleAll, type Semaphore } from "@/lib/files/fdLimit";
 import { ignoreRuleFor } from "@/lib/files/ignore";
-import { RootedFsError, adoptFile, ensureDir, openDir, statEntry, withDir, type RootedDir } from "@/lib/files/rootedFs";
+import {
+  RootedFsError,
+  adoptFile,
+  ensureDir,
+  openDir,
+  readFile,
+  statEntry,
+  withDir,
+  type RootedDir,
+} from "@/lib/files/rootedFs";
 import { MAX_TRANSFER_BYTES, MAX_TRANSFER_ENTRIES, MAX_UPLOAD_BYTES } from "@/lib/uploads/limits";
 import { checkFreeSpace, RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import { fileSystemAppError, fileSystemCall } from "./errors";
@@ -43,6 +52,9 @@ export interface PutTransferReceipt {
   overwritten: string[];
   ignored: string[];
 }
+
+/** Judges a transfer before it is applied. `read` gives a file as the transfer would leave it, null if absent. */
+export type TransferCheck = (read: (relPath: string) => Promise<Buffer | null>) => Promise<void>;
 
 export class TransferApplyError extends Error {
   constructor(
@@ -370,7 +382,7 @@ export async function putTransfer(
   rootDir: string,
   destValue: unknown,
   body: Readable,
-  options: { beforeApply?: () => Promise<void> } = {},
+  options: { beforeApply?: () => Promise<void>; check?: TransferCheck } = {},
 ): Promise<PutTransferReceipt> {
   const root = await fs.realpath(rootDir);
   const stageDir = await fs.mkdtemp(path.join(path.dirname(root), ".paodo-transfer-"));
@@ -402,6 +414,12 @@ export async function putTransfer(
       return a.targetRel.split("/").length - b.targetRel.split("/").length;
     });
 
+    await options.check?.(async (relPath) => {
+      const sent = planned.find((item) => item.type === "file" && item.targetRel === relPath);
+      if (sent) return fs.readFile(sent.hostPath);
+      if ((await fileSystemCall(relPath, () => existingType(rootDir, relPath), "read")) !== "file") return null;
+      return fileSystemCall(relPath, () => readFile(rootDir, relPath), "read");
+    });
     await options.beforeApply?.();
 
     try {

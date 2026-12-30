@@ -1,0 +1,23 @@
+// Saves an MCP server's files, as a tar (shared core: lib/api/fileTransferRoutes.ts). The only way in for its
+// code and tools, so what is saved is always complete. UI-only until the CLI's push uses it.
+export const runtime = "nodejs";
+
+import { type NextRequest, NextResponse } from "next/server";
+import { putFileTransfer } from "@/lib/api/fileTransferRoutes";
+import { rateLimited, requireMcpServer } from "@/lib/api/guards";
+import { requireCompleteFiles } from "@/lib/mcpServers/requirements";
+import { mcpServerDir } from "@/lib/mcpServers/store";
+
+export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const limited = rateLimited(req, { policy: "upload", scope: id, logContext: { mcpServerId: id } });
+  if (limited) return limited;
+
+  const server = requireMcpServer(id, req);
+  if (server instanceof NextResponse) return server;
+  return putFileTransfer(req, {
+    dir: mcpServerDir(id),
+    logContext: { mcpServerId: id, route: "mcp-server-files/transfer" },
+    checkTransfer: requireCompleteFiles,
+  });
+}

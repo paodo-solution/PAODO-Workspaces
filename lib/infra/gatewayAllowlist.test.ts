@@ -72,6 +72,7 @@ const PATHS = [
   `/api/mcp-servers/${ID}`,
   `/api/mcp-servers/${ID}/files`,
   `/api/mcp-servers/${ID}/files/content`,
+  `/api/mcp-servers/${ID}/files/transfer`,
   "/api/drive-connections",
   "/api/drive-connections/x",
   "/api/workspace-graph",
