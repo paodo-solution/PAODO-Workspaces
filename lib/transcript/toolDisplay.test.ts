@@ -102,6 +102,11 @@ describe("describeToolCall summary", () => {
     expect(summary("call_agent", { workspace: "sales", action: "summarize" })).toBe("→ sales · summarize");
   });
 
+  it("renders mcp_terminal as its script", () => {
+    expect(label("mcp_terminal", {})).toBe("Running MCP script");
+    expect(summary("mcp_terminal", { command: " ls * \n" })).toBe("ls *");
+  });
+
   it("renders drive_terminal as its drive, then its command", () => {
     expect(summary("drive_terminal", { drive_name: "Clients", command: "tree -L 2", mode: "pull" })).toBe(
       "Clients · tree -L 2",

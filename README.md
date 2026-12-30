@@ -115,6 +115,7 @@ for what a shell inside the container cannot do:
 - **Session** — `compact_context` · `workspace_history`, which also restores a snapshot (the conversation and the snapshots live outside the container)
 - **Agent graph** — `external_agent`, which lists the connected workspaces or calls one of their skills
 - **Shared drives** — `drive_terminal` (a separate sandbox with the drive mounted)
+- **MCP servers** — `mcp_terminal` (a separate sandbox where a script explores and calls the connected servers' tools)
 
 ## Agent graph
 

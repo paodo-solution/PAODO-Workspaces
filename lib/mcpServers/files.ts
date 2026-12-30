@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { AppError } from "../errors/appError";
 import { readFile, writeFile } from "../files/rootedFs";
-import { RUN_FILE, SERVER_FILE, TOOL_NAME, TOOLS_FILE } from "./layout";
+import { MAX_INSTRUCTIONS_LENGTH, MAX_TITLE_LENGTH, RUN_FILE, SERVER_FILE, TOOL_NAME, TOOLS_FILE } from "./layout";
 
 const toJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -35,11 +35,26 @@ export interface ToolSummary {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+function parseObject(content: Buffer): Record<string, unknown> | null {
+  const parsed: unknown = JSON.parse(content.toString("utf-8"));
+  return isObject(parsed) ? parsed : null;
+}
+
 /** The parsed file, or null when it is missing or is not a JSON object. */
 async function readJsonFile(dir: string, file: string): Promise<Record<string, unknown> | null> {
   try {
-    const parsed: unknown = JSON.parse((await readFile(dir, file)).toString("utf-8"));
-    return isObject(parsed) ? parsed : null;
+    return parseObject(await readFile(dir, file));
+  } catch {
+    return null;
+  }
+}
+
+/** The same, for a system prompt: a run must start in one synchronous step. */
+function readJsonFileSync(dir: string, file: string): Record<string, unknown> | null {
+  try {
+    return parseObject(
+      fs.readFileSync(path.join(dir, file), { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW }),
+    );
   } catch {
     return null;
   }
@@ -76,8 +91,8 @@ export interface ToolDefinition {
 
 // Only complete tools: an incomplete one was written by hand, past the check made on saving. A name is also held to
 // the saving rule, since it becomes a file name.
-export async function readToolDefinitions(dir: string): Promise<ToolDefinition[]> {
-  const tools = (await readJsonFile(dir, TOOLS_FILE))?.tools;
+function completeTools(file: Record<string, unknown> | null): ToolDefinition[] {
+  const tools = file?.tools;
   if (!Array.isArray(tools)) return [];
   return (tools as unknown[]).flatMap((tool) => {
     if (!isObject(tool)) return [];
@@ -89,8 +104,28 @@ export async function readToolDefinitions(dir: string): Promise<ToolDefinition[]
   });
 }
 
+export async function readToolDefinitions(dir: string): Promise<ToolDefinition[]> {
+  return completeTools(await readJsonFile(dir, TOOLS_FILE));
+}
+
 export async function readToolDefinition(dir: string, name: string): Promise<ToolDefinition | undefined> {
   return (await readToolDefinitions(dir)).find((tool) => tool.name === name);
+}
+
+const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+// What every connected agent's system prompt carries of a server: its instructions and its tools' titles. Saving
+// caps both, so only files written by hand are cut here.
+export function formatServerForPrompt(name: string, dir: string): string {
+  const { instructions } = readJsonFileSync(dir, SERVER_FILE) ?? {};
+  const tools = completeTools(readJsonFileSync(dir, TOOLS_FILE));
+  return [
+    `## ${name}`,
+    ...(typeof instructions === "string" && instructions.trim()
+      ? [cut(instructions.trim(), MAX_INSTRUCTIONS_LENGTH)]
+      : []),
+    ...tools.map((tool) => `- ${tool.name}: ${cut(tool.title.replace(/\s+/g, " ").trim(), MAX_TITLE_LENGTH)}`),
+  ].join("\n");
 }
 
 /** Keeps the file's other fields. Refuses a broken file rather than erasing what someone wrote in it. */

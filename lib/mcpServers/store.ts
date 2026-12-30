@@ -6,7 +6,7 @@ import { removeTree } from "../infra/archive/core";
 import { atomicSaveJson, readJsonList } from "../infra/jsonPersist";
 import { createLogger } from "../infra/logger";
 import { mcpServersContentDir, mcpServersRegistryFile } from "../infra/paths";
-import { disconnectMcpServer } from "./connections";
+import { disconnectMcpServer, listMcpServerConnections } from "./connections";
 import { writeInitialFiles } from "./files";
 import { McpServerNameError, normalizeForUniqueness, validateMcpServerName } from "./name";
 
@@ -28,6 +28,16 @@ export function mcpServerDir(id: string): string {
 
 export function listMcpServers(): McpServer[] {
   return readJsonList<McpServer>(REGISTRY_FILE);
+}
+
+/** The MCP servers the graph links to a workspace, in the registry's order. */
+export function getMcpServersForWorkspace(workspaceId: string): McpServer[] {
+  const linked = new Set(
+    listMcpServerConnections()
+      .filter((connection) => connection.workspaceId === workspaceId)
+      .map((connection) => connection.mcpServerId),
+  );
+  return linked.size ? listMcpServers().filter((server) => linked.has(server.id)) : [];
 }
 
 export function getMcpServer(id: string): McpServer | undefined {

@@ -5,10 +5,9 @@ import type { Catalog } from "@/lib/infra/docker/mcpTerminalProgram";
 import type { IMcpTerminalSandbox, TerminalResult } from "@/lib/infra/docker/mcpTerminalSandbox";
 import { MCP_SCRIPT_MAX_CALLS } from "@/lib/infra/limits";
 import { createLogger } from "@/lib/infra/logger";
-import { listMcpServerConnections } from "@/lib/mcpServers/connections";
 import { readToolDefinitions } from "@/lib/mcpServers/files";
 import { normalizeForUniqueness } from "@/lib/mcpServers/name";
-import { listMcpServers, mcpServerDir, type McpServer } from "@/lib/mcpServers/store";
+import { getMcpServersForWorkspace, mcpServerDir, type McpServer } from "@/lib/mcpServers/store";
 import { callToolWith, ToolCallError } from "./callTool";
 
 const log = createLogger("mcpScript");
@@ -25,16 +24,6 @@ export interface McpScriptDeps {
 }
 
 const USAGE = "Usage: mcp call <server> <tool> '<json arguments>', or - to read them from stdin.";
-
-/** The MCP servers the graph links to a workspace, in the registry's order. */
-export function linkedMcpServers(workspaceId: string): McpServer[] {
-  const linked = new Set(
-    listMcpServerConnections()
-      .filter((connection) => connection.workspaceId === workspaceId)
-      .map((connection) => connection.mcpServerId),
-  );
-  return linked.size ? listMcpServers().filter((server) => linked.has(server.id)) : [];
-}
 
 async function buildCatalog(servers: McpServer[]): Promise<Catalog> {
   const folders = await Promise.all(
@@ -53,7 +42,7 @@ export async function runMcpScript(input: McpScript, deps: McpScriptDeps): Promi
     return await deps.terminal.run({
       workspaceId,
       script,
-      catalog: await buildCatalog(linkedMcpServers(workspaceId)),
+      catalog: await buildCatalog(getMcpServersForWorkspace(workspaceId)),
       onCommand: (argv) => calls.answer(argv),
       signal,
     });
@@ -103,7 +92,7 @@ class ScriptCalls {
 
   // Read at every call, so removing a link in the graph takes effect in the middle of a script.
   private linkedServer(name: string): McpServer {
-    const servers = linkedMcpServers(this.workspaceId);
+    const servers = getMcpServersForWorkspace(this.workspaceId);
     const key = normalizeForUniqueness(name);
     const server = servers.find((candidate) => normalizeForUniqueness(candidate.name) === key);
     if (server) return server;

@@ -55,6 +55,7 @@ const TOOLS: Record<string, ToolPresenter> = {
       return [drive && driveName(drive), text(a.command).trim()].filter(Boolean).join(" · ");
     },
   },
+  mcp_terminal: { label: "Running MCP script", summary: (a) => text(a.command).trim() },
   http_get: { label: "Fetching page", summary: (a) => text(a.url) },
   todo_write: { label: "Updating tasks" },
   glob: { label: "Searching files", summary: (a) => text(a.pattern) },
