@@ -42,7 +42,7 @@ export default function ConsolePanel({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="flex flex-col bg-console-bg min-h-0 overflow-hidden flex-1">
-      <div className="flex items-center gap-2 px-4 min-h-[44px] box-border bg-console-bar text-console-fg text-ms border-t border-console-line flex-shrink-0">
+      <div className="panel-bar gap-2 px-4 bg-console-bar text-console-fg text-ms border-t border-b-0 border-console-line">
         <span
           className={`w-[7px] h-[7px] rounded-full inline-block ${connected ? "bg-console-ok" : "bg-console-err"}`}
         />

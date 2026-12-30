@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
-import Link from "next/link";
-import PaodoLogo from "@/components/shared/PaodoLogo";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import TopBar from "@/components/layout/TopBar";
@@ -312,22 +310,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex flex-col h-screen">
-      <TopBar
-        left={
-          <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              title="Back to workspaces"
-              className="w-[34px] h-[34px] rounded-[10px] overflow-hidden flex-shrink-0 inline-flex items-center justify-center bg-gradient-to-br from-primary to-primary-2 border-0 p-0 cursor-pointer"
-            >
-              <PaodoLogo className="block w-full h-full pointer-events-none" />
-            </Link>
-            <span className="font-semibold tracking-[-0.01em] text-lg leading-none inline-flex items-center">
-              PAODO Workspace agents
-            </span>
-          </div>
-        }
-      />
+      <TopBar />
 
       <div className="flex flex-1 min-h-0" ref={rowRef}>
         {/* Session table — each row is one "turn line" (one user message). Click to inspect. */}

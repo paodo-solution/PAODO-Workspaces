@@ -260,6 +260,11 @@ html[data-theme="dark"] {
     @apply bg-bg-raised border border-border rounded-2xl;
     box-shadow: var(--shadow-modal);
   }
+
+  /* The top row of a column. One shared height, so the lines of neighbouring columns meet. */
+  .panel-bar {
+    @apply flex items-center flex-shrink-0 min-h-[44px] border-b border-border;
+  }
 }
 
 /* The home sidebar owns its scrolling: fixed actions stay visible while a long

@@ -54,10 +54,7 @@ export default function ConversationBar({
   const showSpinner = useDelayed(loading, SPINNER_DELAY_MS);
 
   return (
-    <div
-      ref={ref}
-      className="relative flex items-center gap-1 px-4 min-h-[44px] border-b border-border bg-bg flex-shrink-0"
-    >
+    <div ref={ref} className="panel-bar relative gap-1 px-4 bg-bg">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}

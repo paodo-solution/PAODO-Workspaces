@@ -1,6 +1,5 @@
 "use client";
 
-import PaodoLogo from "@/components/shared/PaodoLogo";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import DescriptionBlock from "@/components/home/DescriptionBlock";
@@ -131,65 +130,7 @@ export default function HomePage() {
 
   return (
     <div className="flex flex-col h-screen">
-      <TopBar
-        onSettingsClose={() => setCatalogVersion((version) => version + 1)}
-        left={
-          <div className="flex items-center gap-2">
-            <div className="w-[34px] h-[34px] rounded-[10px] overflow-hidden flex-shrink-0 inline-flex items-center justify-center bg-gradient-to-br from-primary to-primary-2">
-              <PaodoLogo className="block w-full h-full pointer-events-none" />
-            </div>
-            <span className="font-semibold tracking-[-0.01em] text-lg leading-none inline-flex items-center">
-              PAODO Workspace agents
-            </span>
-          </div>
-        }
-        right={
-          <div className="flex items-center gap-1">
-            <button
-              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary-ink"
-              onClick={() => router.push("/dashboard")}
-              title="Usage Dashboard"
-            >
-              <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
-                <rect x="1" y="9" width="3" height="5" rx="0.5" fill="currentColor" />
-                <rect x="6" y="5" width="3" height="9" rx="0.5" fill="currentColor" />
-                <rect x="11" y="2" width="3" height="12" rx="0.5" fill="currentColor" />
-              </svg>
-              Dashboard
-            </button>
-            <button
-              className="btn btn-ghost text-ms gap-1.5 text-text-2 hover:text-primary-ink"
-              onClick={() => router.push("/graph")}
-              title="Agent Graph"
-            >
-              <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
-                <circle cx="2.5" cy="7.5" r="2" stroke="currentColor" strokeWidth="1.3" />
-                <circle cx="12.5" cy="3" r="2" stroke="currentColor" strokeWidth="1.3" />
-                <circle cx="12.5" cy="12" r="2" stroke="currentColor" strokeWidth="1.3" />
-                <line
-                  x1="4.4"
-                  y1="6.5"
-                  x2="10.6"
-                  y2="3.6"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                />
-                <line
-                  x1="4.4"
-                  y1="8.5"
-                  x2="10.6"
-                  y2="11.4"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                />
-              </svg>
-              Graph
-            </button>
-          </div>
-        }
-      />
+      <TopBar onSettingsClose={() => setCatalogVersion((version) => version + 1)} />
 
       <div className="flex flex-1 min-h-0 bg-bg">
         {/* Sidebar */}
