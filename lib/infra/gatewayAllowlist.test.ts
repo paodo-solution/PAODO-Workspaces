@@ -66,6 +66,11 @@ const PATHS = [
   // A drive's browser transports, probed to prove they stay UI-only on this collection too.
   `/api/drives/${ID}/files/upload`,
   `/api/drives/${ID}/files/download`,
+  // MCP servers have no CLI yet, so the whole collection must stay UI-only.
+  "/api/mcp-servers",
+  `/api/mcp-servers/${ID}`,
+  `/api/mcp-servers/${ID}/files`,
+  `/api/mcp-servers/${ID}/files/content`,
   "/api/drive-connections",
   "/api/drive-connections/x",
   "/api/workspace-graph",

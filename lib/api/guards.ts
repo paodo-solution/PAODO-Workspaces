@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getStore } from "@/lib/infra/services";
 import { getDrive, type Drive } from "@/lib/drives/store";
+import { getMcpServer, type McpServer } from "@/lib/mcpServers/store";
 import type { Workspace } from "@/lib/workspace/types";
 import {
   checkRateLimit,
@@ -48,6 +49,11 @@ export function requireWorkspace(id: string, request?: Request): Workspace | Nex
 /** Resolve a drive by id, or a standard 404 Response to short-circuit the handler. */
 export function requireDrive(id: string, request?: Request): Drive | NextResponse {
   return getDrive(id) ?? notFound(request, `drive ${id}`);
+}
+
+/** Resolve an MCP server by id, or a standard 404 Response to short-circuit the handler. */
+export function requireMcpServer(id: string, request?: Request): McpServer | NextResponse {
+  return getMcpServer(id) ?? notFound(request, `MCP server ${id}`);
 }
 
 const audit = createAuditLogger("api");

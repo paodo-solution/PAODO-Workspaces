@@ -1,0 +1,75 @@
+// The files a new MCP server starts with, and what the UI shows of them: instructions (editable) and tools.
+import fs from "fs";
+import path from "path";
+import { AppError } from "../errors/appError";
+import { readFile, writeFile } from "../files/rootedFs";
+import { RUN_FILE, SERVER_FILE, TOOLS_FILE } from "./layout";
+
+const toJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+
+// JSON takes no comments, so run.ts says what each of the three files is for.
+const INITIAL_RUN_FILE = `// ${SERVER_FILE}: what this MCP server is for, read by the agents that use it.
+// ${TOOLS_FILE}: the tools agents can call, in the standard MCP format.
+// ${RUN_FILE}: the code PAODO runs, one function per tool, same name, returning plain data.
+export const tools = {};
+`;
+
+// No example tool: every connected agent would see it and could call it.
+const INITIAL_FILES: Record<string, string> = {
+  [SERVER_FILE]: toJson({ instructions: "" }),
+  [TOOLS_FILE]: toJson({ tools: [] }),
+  [RUN_FILE]: INITIAL_RUN_FILE,
+};
+
+export function writeInitialFiles(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, content] of Object.entries(INITIAL_FILES)) fs.writeFileSync(path.join(dir, name), content);
+}
+
+/** What the UI lists of a tool. Its full definition is in tools.json. */
+export interface ToolSummary {
+  name: string;
+  description: string;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The parsed file, or null when it is missing or is not a JSON object. */
+async function readJsonFile(dir: string, file: string): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed: unknown = JSON.parse((await readFile(dir, file)).toString("utf-8"));
+    return isObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The instructions, "" when there are none, or null when the file cannot give them. */
+export async function readInstructions(dir: string): Promise<string | null> {
+  const server = await readJsonFile(dir, SERVER_FILE);
+  if (!server) return null;
+  const { instructions = "" } = server;
+  return typeof instructions === "string" ? instructions : null;
+}
+
+/** The declared tools in file order, or null when the file, or any tool in it, is malformed. */
+export async function readTools(dir: string): Promise<ToolSummary[] | null> {
+  const tools = (await readJsonFile(dir, TOOLS_FILE))?.tools;
+  if (!Array.isArray(tools)) return null;
+  const summaries: ToolSummary[] = [];
+  for (const tool of tools as unknown[]) {
+    if (!isObject(tool) || typeof tool.name !== "string" || !tool.name) return null;
+    summaries.push({ name: tool.name, description: typeof tool.description === "string" ? tool.description : "" });
+  }
+  return summaries;
+}
+
+/** Keeps the file's other fields. Refuses a broken file rather than erasing what someone wrote in it. */
+export async function writeInstructions(dir: string, instructions: string): Promise<void> {
+  const server = await readJsonFile(dir, SERVER_FILE);
+  if (!server) {
+    throw new AppError("CONFLICT", `${SERVER_FILE} is missing or is not a valid JSON object.`, { file: SERVER_FILE });
+  }
+  await writeFile(dir, SERVER_FILE, Buffer.from(toJson({ ...server, instructions }), "utf-8"));
+}
