@@ -137,12 +137,18 @@ function ensureProxyHmacKey(caDir: string, strictExisting: boolean): void {
   log.info("generated proxy HMAC key");
 }
 
+// An MCP server's identity is signed apart, so a proxy too old to enforce its limits refuses it.
+const signIdentity = (key: Buffer, id: string): string =>
+  createHmac("sha256", key)
+    .update(id.startsWith("mcp_") ? `mcp-server:${id}` : id)
+    .digest("hex");
+
 // The proxy secret a workspace's container authenticates with. Unguessable without the host-only
 // HMAC key, so a container cannot forge another workspace's identity even if it learns the id.
 export function deriveProxySecret(wsId: string): string {
   const key = getProxyHmacKey();
   if (!key) throw new Error("proxy HMAC key not initialized — call ensureCA() first");
-  return createHmac("sha256", key).update(wsId).digest("hex");
+  return signIdentity(key, wsId);
 }
 
 // Constant-time check that `presented` is the correct secret for `wsId`. Returns false (rather than
@@ -150,7 +156,7 @@ export function deriveProxySecret(wsId: string): string {
 export function verifyProxySecret(wsId: string, presented: string | undefined): boolean {
   const key = getProxyHmacKey();
   if (!key || !presented) return false;
-  const expected = Buffer.from(createHmac("sha256", key).update(wsId).digest("hex"), "latin1");
+  const expected = Buffer.from(signIdentity(key, wsId), "latin1");
   const got = Buffer.from(presented, "latin1");
   return expected.length === got.length && timingSafeEqual(expected, got);
 }

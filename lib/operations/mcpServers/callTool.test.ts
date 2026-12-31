@@ -159,6 +159,17 @@ describe("a tool its server's settings kept from the internet", () => {
     );
   });
 
+  it.each([
+    "fetch failed (https://api.y.com): Proxy response (407) !== 200 when HTTP Tunneling",
+    "Command failed: curl https://api.y.com: curl: (56) CONNECT tunnel failed, response 407",
+    "<urlopen error Tunnel connection failed: 407 Proxy Authentication Required>",
+  ])("says to update a proxy too old for MCP servers: %s", async (error) => {
+    const access = { internetAccess: true, domainAllowlist: { restricted: true, domains: ["api.y.com"] } };
+    expect(await failWith(error, access)).toBe(
+      `Update the credential proxy to use the internet with this MCP server. The tool said: ${error}`,
+    );
+  });
+
   it("says so when internet access is off, which is also the default", async () => {
     const offline = "fetch failed (https://api.x.com): getaddrinfo EAI_AGAIN api.x.com";
     const start = 'Cannot reach api.x.com: internet access is off for the MCP server "dates".';

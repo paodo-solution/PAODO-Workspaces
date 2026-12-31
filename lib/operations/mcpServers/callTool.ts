@@ -145,13 +145,21 @@ function checkAnswer(definition: ToolDefinition, result: unknown): void {
   );
 }
 
+// The proxy refused the server's identity itself, as fetch, curl and Python word it: it is too old to know it.
+const PROXY_OUTDATED = /(Proxy response \(|CONNECT tunnel failed, response |Tunnel connection failed: )407\b/;
+
+function refusalReason(server: McpServer, error: string): string {
+  if (PROXY_OUTDATED.test(error)) return "Update the credential proxy to use the internet with this MCP server.";
+  return egressBlockMessage(accessOf(server), error, "", `the MCP server "${server.name}"`);
+}
+
 function resultOf(outcome: ToolOutcome, tool: string, server: McpServer): unknown {
   switch (outcome.outcome) {
     case "result":
       return outcome.result;
     case "error": {
       // The tool's own words, minus where its files are, after the reason when the server's settings are to blame.
-      const refusal = egressBlockMessage(accessOf(server), outcome.error, "", `the MCP server "${server.name}"`);
+      const refusal = refusalReason(server, outcome.error);
       const said = outcome.error.replaceAll(`${SERVER_MOUNT}/`, "");
       throw new ToolCallError("tool_failed", refusal ? `${refusal} The tool said: ${said}` : said);
     }
