@@ -231,10 +231,19 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
     expect(code).toBe(0);
   });
 
+  it("gives its help on stdout, without failing the script", async () => {
+    const { code, out, err } = await sh("ls | head -60; mcp --help");
+    expect({ code, err }).toEqual({ code: 0, err: "" });
+    expect(out).toContain("Usage: mcp call");
+    expect(out).toContain("Dates tools\n  days_between: ");
+    expect(out).not.toMatch(/private|by_hand/);
+    expect((await sh("mcp")).out).toBe((await sh("mcp help")).out);
+  });
+
   it("explains each wrong command", async () => {
     const wrong = async (command: string) => (await sh(command)).err;
     const [usage, extra, server, linked, tool, json, args] = await Promise.all([
-      wrong("mcp"),
+      wrong("mcp list"),
       wrong("mcp call math add '{}' more"),
       wrong("mcp call nope add '{}'"),
       wrong("mcp call private add '{}'"),

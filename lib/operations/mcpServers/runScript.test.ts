@@ -93,9 +93,24 @@ describe("runMcpScript", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it("helps with the syntax, the connected tools and where their arguments are", async () => {
+    await play(async ({ onCommand }) => {
+      const help = await onCommand(["--help"]);
+      expect(help.ok).toBe(true);
+      expect(help.text).toContain("Usage: mcp call");
+      expect(help.text).toContain(`Dates\n  ${EXAMPLE_TOOL.name}: ${EXAMPLE_TOOL.title}\n`);
+      expect(help.text).toContain("cat /mcp/<server>/<tool>.json");
+      expect(help.text).not.toMatch(/Other|evil|by_hand/);
+      for (const argv of [[], ["help"], ["-h"]]) expect(await onCommand(argv)).toEqual(help);
+      connections.disconnectMcpServer(dates);
+      expect((await onCommand(["--help"])).text).not.toContain("Dates");
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("answers any other command with how to write one", async () => {
     await play(async ({ onCommand }) => {
-      for (const argv of [[], ["list"], ["call"], ["call", "Dates"], [...CALL, "more"]]) {
+      for (const argv of [["list"], ["help", "Dates"], ["call"], ["call", "Dates"], [...CALL, "more"]]) {
         expect(await onCommand(argv)).toMatchObject({ ok: false, text: expect.stringContaining("Usage: mcp call") });
       }
     });

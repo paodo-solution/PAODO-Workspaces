@@ -1,7 +1,7 @@
 // Runs an agent's script with its MCP servers. The `mcp` command decides nothing: every call is checked here, against
 // the graph's links as they are at that moment.
 import type { IMcpServerSandbox, IMcpServerSession } from "@/lib/infra/docker/mcpServerSandbox";
-import type { Catalog } from "@/lib/infra/docker/mcpTerminalProgram";
+import { CATALOG_MOUNT, type Catalog } from "@/lib/infra/docker/mcpTerminalProgram";
 import type { IMcpTerminalSandbox, TerminalResult } from "@/lib/infra/docker/mcpTerminalSandbox";
 import { MCP_SCRIPT_MAX_CALLS } from "@/lib/infra/limits";
 import { createLogger } from "@/lib/infra/logger";
@@ -24,6 +24,19 @@ export interface McpScriptDeps {
 }
 
 const USAGE = "Usage: mcp call <server> <tool> '<json arguments>', or - to read them from stdin.";
+
+const HELP = new Set(["help", "--help", "-h"]);
+
+// The way in, not the details: arguments stay in the catalogue's files, read only when needed.
+async function helpText(servers: McpServer[]): Promise<string> {
+  const lists = await Promise.all(
+    servers.map(async ({ id, name }) => {
+      const tools = await readToolDefinitions(mcpServerDir(id));
+      return [name, ...tools.map((tool) => `  ${tool.name}: ${tool.title}`)].join("\n");
+    }),
+  );
+  return [USAGE, ...lists, `A tool's arguments: cat ${CATALOG_MOUNT}/<server>/<tool>.json`].join("\n\n");
+}
 
 async function buildCatalog(servers: McpServer[]): Promise<Catalog> {
   const folders = await Promise.all(
@@ -67,6 +80,9 @@ class ScriptCalls {
 
   async answer(argv: string[]): Promise<{ ok: boolean; text: string }> {
     try {
+      if (argv.length === 0 || (argv.length === 1 && HELP.has(argv[0]))) {
+        return { ok: true, text: await helpText(getMcpServersForWorkspace(this.workspaceId)) };
+      }
       return { ok: true, text: JSON.stringify(await this.call(argv)) };
     } catch (err) {
       if (err instanceof ToolCallError) return { ok: false, text: `Error: ${err.message}` };
