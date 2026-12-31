@@ -7,6 +7,7 @@ import ItemSidebar, { EmptyList } from "@/components/items/ItemSidebar";
 import ItemsLayout, { NoSelection, SectionTitle } from "@/components/items/ItemsLayout";
 import OpenItemButton from "@/components/items/OpenItemButton";
 import InstructionsBlock from "@/components/mcpServers/InstructionsBlock";
+import McpServerAccess from "@/components/mcpServers/McpServerAccess";
 import ToolsBlock from "@/components/mcpServers/ToolsBlock";
 import { AsyncState } from "@/components/shared/AsyncState";
 import { formatDate } from "@/lib/client/formatDate";
@@ -75,6 +76,7 @@ export default function McpServersPage() {
           <InstructionsBlock key={`instructions-${selected.id}`} server={details} />
 
           <ToolsBlock server={details} />
+          <McpServerAccess key={`access-${selected.id}`} serverId={selected.id} />
         </div>
       ) : (
         <NoSelection

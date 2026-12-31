@@ -1,5 +1,5 @@
-// Internet-access toggle: off blocks apt_install and all shell egress at the network layer. State
-// is shared with EnvVarsBlock via useWorkspaceInternetAccess.
+// Internet-access toggle of a workspace or MCP server: off removes its route out at the network layer. State
+// is shared with EnvVarsBlock via useInternetAccess.
 "use client";
 
 import { AsyncState } from "@/components/shared/AsyncState";
@@ -9,6 +9,8 @@ import DomainAllowlistBlock from "./DomainAllowlistBlock";
 
 interface Props {
   enabled: boolean;
+  /** What being off means for this owner. */
+  offNote: string;
   onToggle: () => void;
   allowlist: DomainAllowlist;
   onToggleDomainRestriction: () => void;
@@ -21,6 +23,7 @@ interface Props {
 
 export default function InternetAccessBlock({
   enabled,
+  offNote,
   onToggle,
   allowlist,
   onToggleDomainRestriction,
@@ -62,12 +65,7 @@ export default function InternetAccessBlock({
         />
       )}
 
-      {!enabled && (
-        <p className="m-0 text-xs text-text-3">
-          This workspace&apos;s container has no network route to the internet. apt/pip/npm installs, web requests, and
-          configured secret-domain access are all blocked. Safe to leave the agent running unattended.
-        </p>
-      )}
+      {!enabled && <p className="m-0 text-xs text-text-3">{offNote}</p>}
     </div>
   );
 }

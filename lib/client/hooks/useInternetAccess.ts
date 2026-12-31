@@ -1,4 +1,4 @@
-// Loads and changes a workspace's internet access and domain allowlist. A failed read is an `error`, never
+// Loads and changes the internet access and domain allowlist of a workspace or MCP server. A failed read is an `error`, never
 // "off"; every change is optimistic and rolls back on rejection. Shared by InternetAccessBlock and EnvVarsBlock.
 "use client";
 
@@ -71,10 +71,10 @@ function appliedAccess(receipt: WorkspaceUpdateReceipt["applied"]): Partial<Acce
   };
 }
 
-/** The applied values, or null when the server refused the change or could not be reached. */
-export async function sendAccessChange(workspaceId: string, change: AccessChange): Promise<Partial<Access> | null> {
+/** `apiBase` is the owner's own route, like /api/workspaces/<id>. The applied values, or null when the server refused the change or could not be reached. */
+export async function sendAccessChange(apiBase: string, change: AccessChange): Promise<Partial<Access> | null> {
   try {
-    const res = await fetch(`/api/workspaces/${workspaceId}/internet-access`, {
+    const res = await fetch(`${apiBase}/internet-access`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(change),
@@ -86,21 +86,20 @@ export async function sendAccessChange(workspaceId: string, change: AccessChange
   }
 }
 
-export function useWorkspaceInternetAccess(workspaceId: string | null) {
+export function useInternetAccess(apiBase: string | null) {
   const resource = useAsyncResource<Access>(
     useCallback(
-      (signal) =>
-        fetchJson<Access>(`/api/workspaces/${workspaceId}/internet-access`, signal, "Failed to load internet access."),
-      [workspaceId],
+      (signal) => fetchJson<Access>(`${apiBase}/internet-access`, signal, "Failed to load internet access."),
+      [apiBase],
     ),
-    { enabled: workspaceId !== null },
+    { enabled: apiBase !== null },
   );
 
-  // Tagged with both the workspace and the load it was made against (resource.data identity), so a
+  // Tagged with both its owner and the load it was made against (resource.data identity), so a
   // reload of the server value supersedes stale local edits instead of masking them.
   const [edits, setEdits] = useState<AccessEdits | null>(null);
   const serverAccess = useMemo<Access>(() => ({ ...NO_ACCESS, ...resource.data }), [resource.data]);
-  const current = edits && edits.id === workspaceId && edits.source === resource.data ? edits : null;
+  const current = edits && edits.id === apiBase && edits.source === resource.data ? edits : null;
   const access = useMemo<Access>(() => (current ? shownAccess(current) : serverAccess), [current, serverAccess]);
 
   const enqueue = useMemo(() => createSerialQueue(), []);
@@ -110,18 +109,18 @@ export function useWorkspaceInternetAccess(workspaceId: string | null) {
   // and a later list edit already holds the whole list as shown, so it saves the rejected one's change too.
   const change = useCallback(
     async (change: AccessChange) => {
-      if (!workspaceId) return;
+      if (!apiBase) return;
       const seq = ++nextSeq.current;
       const source = resource.data;
-      const sameLoad = (e: AccessEdits | null): e is AccessEdits => e?.id === workspaceId && e.source === source;
+      const sameLoad = (e: AccessEdits | null): e is AccessEdits => e?.id === apiBase && e.source === source;
       setEdits((prev) => {
-        const base = sameLoad(prev) ? prev : { id: workspaceId, source, confirmed: serverAccess, pending: [] };
+        const base = sameLoad(prev) ? prev : { id: apiBase, source, confirmed: serverAccess, pending: [] };
         return { ...base, pending: [...base.pending, { seq, change }] };
       });
-      const applied = await enqueue(() => sendAccessChange(workspaceId, change));
+      const applied = await enqueue(() => sendAccessChange(apiBase, change));
       setEdits((prev) => (sameLoad(prev) ? settleEdit(prev, seq, applied) : prev));
     },
-    [workspaceId, resource.data, serverAccess, enqueue],
+    [apiBase, resource.data, serverAccess, enqueue],
   );
 
   const toggle = useCallback(() => change({ enabled: !access.enabled }), [change, access.enabled]);

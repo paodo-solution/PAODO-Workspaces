@@ -18,7 +18,7 @@ import { Spinner } from "@/components/shared/Spinner";
 import { formatDate } from "@/lib/client/formatDate";
 import { useWorkspaces } from "@/lib/client/hooks/useWorkspaces";
 import { useWorkspaceDescription } from "@/lib/client/hooks/useWorkspaceDescription";
-import { useWorkspaceInternetAccess } from "@/lib/client/hooks/useWorkspaceInternetAccess";
+import { useInternetAccess } from "@/lib/client/hooks/useInternetAccess";
 import { useWorkspaceDetails } from "@/lib/client/hooks/useWorkspaceDetails";
 import { useWorkspaceStorage } from "@/lib/client/hooks/useWorkspaceStorage";
 import { SPINNER_DELAY_MS, useDelayed } from "@/lib/client/hooks/useDelayed";
@@ -59,7 +59,7 @@ export default function HomePage() {
     toggleDomainRestriction,
     addAllowedDomain,
     removeAllowedDomain,
-  } = useWorkspaceInternetAccess(selectedId);
+  } = useInternetAccess(selectedId && `/api/workspaces/${selectedId}`);
 
   // Bumped when Settings closes to re-read the model catalog: provider keys edited there drive ModelBlock's
   // "cannot run" warning, which is only visible once the modal is shut.
@@ -194,6 +194,7 @@ export default function HomePage() {
           />
           <InternetAccessBlock
             key={`net-${selected.id}`}
+            offNote="This workspace's container has no network route to the internet. apt/pip/npm installs, web requests, and configured secret-domain access are all blocked. Safe to leave the agent running unattended."
             enabled={internetAccess}
             onToggle={toggleInternetAccess}
             allowlist={allowlist}
@@ -204,7 +205,9 @@ export default function HomePage() {
             error={internetError}
             onRetry={reloadInternet}
           />
-          {internetAccess && <EnvVarsBlock key={`env-${selected.id}`} wsId={selected.id} allowlist={allowlist} />}
+          {internetAccess && (
+            <EnvVarsBlock key={`env-${selected.id}`} apiBase={`/api/workspaces/${selected.id}`} allowlist={allowlist} />
+          )}
         </div>
       ) : (
         <NoSelection

@@ -9,7 +9,7 @@ import {
   settleEdit,
   shownAccess,
   type AccessEdits,
-} from "./useWorkspaceInternetAccess";
+} from "./useInternetAccess";
 
 const confirmed = { enabled: true, domainRestriction: true, allowedDomains: ["a.com", "b.com", "c.com"] };
 const edits = (pending: AccessEdits["pending"]): AccessEdits => ({ id: "ws", source: null, confirmed, pending });
