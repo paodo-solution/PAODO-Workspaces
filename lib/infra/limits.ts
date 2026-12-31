@@ -137,7 +137,8 @@ export const MCP_TERMINAL_MAX_REQUEST_BYTES = 256 * 1024;
 export const MCP_TERMINAL_MAX_STREAM_BYTES = 64 * 1024 * 1024;
 /** The script is one argument of `bash -c`, which Linux keeps under 128KB. */
 export const MCP_TERMINAL_MAX_SCRIPT_BYTES = 128 * 1024 - 1;
-export const MCP_SCRIPT_MAX_CALLS = 100;
+/** Stops a script that loops by mistake, whatever the size of the server, so it is not configurable. */
+export const MCP_SCRIPT_MAX_CALLS = 500;
 
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----
 

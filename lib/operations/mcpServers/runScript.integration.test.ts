@@ -10,6 +10,7 @@ import { DockerClient } from "@/lib/infra/docker/dockerClient";
 import { driveCageSeccompPath } from "@/lib/infra/docker/driveCageSeccomp";
 import { McpServerSandbox } from "@/lib/infra/docker/mcpServerSandbox";
 import { McpTerminalSandbox } from "@/lib/infra/docker/mcpTerminalSandbox";
+import { MCP_SCRIPT_MAX_CALLS } from "@/lib/infra/limits";
 import { EXAMPLE_TOOL } from "@/lib/mcpServers/requirements";
 
 const IMAGE = process.env.CONTAINER_IMAGE ?? "paodo-workspace";
@@ -340,9 +341,11 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
   });
 
   it("caps the calls of one script", async () => {
-    const { out, err } = await sh(`for i in $(seq 101); do mcp call math add '{"a":1,"b":1}'; done | wc -l`);
-    expect(out).toBe("100");
-    expect(err).toContain("One script can make 100 calls at most.");
+    const { out, err } = await sh(
+      `for i in $(seq ${MCP_SCRIPT_MAX_CALLS + 1}); do mcp call math add '{"a":1,"b":1}'; done | wc -l`,
+    );
+    expect(out).toBe(String(MCP_SCRIPT_MAX_CALLS));
+    expect(err).toContain(`One script can make ${MCP_SCRIPT_MAX_CALLS} calls at most.`);
   });
 
   it("stops at once when the caller stops, its running call included", async () => {
