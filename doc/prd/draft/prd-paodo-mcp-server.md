@@ -20,7 +20,7 @@ PAODO hosts MCP servers as gateways, shown as nodes of the agent graph. An edge 
 - Two screens: the MCP (instructions, tools, secrets), then one tool, edited like a tool today.
 - Arguments are checked against the tool's contract before it runs, and results after.
 - The platform makes the calls, never the sandbox: the MCP's secrets never reach it.
-- Tools run isolated, get only their MCP's secrets, and reach only the domains those secrets allow.
+- Tools run isolated and get only their MCP's secrets, as tokens the credential proxy swaps for the real values. Internet access, allowed domains and secrets are set per MCP, as for a workspace, and are off by default.
 - The edge chooses which of the MCP's tools its workspace gets.
 - Every call is logged with tool, arguments, result, workspace, conversation and origin.
 - Everything is doable through the API and the CLI.

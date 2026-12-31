@@ -18,6 +18,7 @@ import {
   setInternetAccessPolicy,
   isInternetAccessEnabled,
   allowedDomainsFor,
+  checkAccess,
   INTERNET_ACCESS_POLICY_FILE,
 } from "./internetAccessPolicy";
 
@@ -44,6 +45,21 @@ describe("reconcileInternetAccessPolicy", () => {
     ]);
     expect(isInternetAccessEnabled("ws-newly-off")).toBe(false);
     expect(onDisk()).toEqual({ "ws-known-off": false, "ws-newly-off": false });
+  });
+
+  it("keeps an MCP server's settings, and blocks one with no entry", () => {
+    const open = { restricted: false, domains: [] };
+    reconcileInternetAccessPolicy([
+      { id: "mcp_open", internetAccess: true, domainAllowlist: open },
+      { id: "mcp_one", internetAccess: true, domainAllowlist: { restricted: true, domains: ["api.x.com"] } },
+      { id: "mcp_off", internetAccess: false, domainAllowlist: open },
+      { id: "mcp_unset" },
+    ]);
+    expect(onDisk()).toEqual({ mcp_open: true, mcp_one: ["api.x.com"] });
+    expect(checkAccess("mcp_open", "any.com")).toBe("allowed");
+    expect(checkAccess("mcp_one", "api.x.com")).toBe("allowed");
+    expect(checkAccess("mcp_one", "any.com")).toBe("domain_not_allowed");
+    for (const id of ["mcp_off", "mcp_unset", "mcp_unknown"]) expect(checkAccess(id, "any.com")).toBe("internet_off");
   });
 
   it("stays sparse: a workspace with no explicit false gets no entry", () => {

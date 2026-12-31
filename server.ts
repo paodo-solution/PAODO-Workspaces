@@ -21,6 +21,7 @@ import { WebSocketServer } from "ws";
 import { getStore, getContainers, getVersioning } from "./lib/infra/services";
 import { ensureCA } from "./lib/infra/proxy/proxyCA";
 import { PROXY_CA_ROOT } from "./lib/infra/proxy/proxyCaPaths";
+import { mcpServerAccessRecords } from "./lib/operations/mcpServers/access";
 import { reconcileInternetAccessPolicy } from "./lib/infra/proxy/internetAccessPolicy";
 import { WORKSPACES_ROOT, workspaceRegistryFile } from "./lib/infra/paths";
 import { assertProviderVaultAvailable, PROVIDER_VAULT_FILE } from "./lib/infra/security/providerKeyVault";
@@ -394,7 +395,7 @@ assertGitAvailable()
     }
     // After ensureCA, which creates the directory this writes into. The sidecar waits for the file.
     try {
-      reconcileInternetAccessPolicy(getStore().listWorkspaces());
+      reconcileInternetAccessPolicy([...getStore().listWorkspaces(), ...mcpServerAccessRecords()]);
     } catch (err) {
       log.fatal(
         { event: "startup_internet_access_policy_unwritable", outcome: "process_exit", err },

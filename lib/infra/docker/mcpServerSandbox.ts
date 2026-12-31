@@ -1,5 +1,5 @@
-// Where an MCP server's code runs: a throwaway cage that sees only that server's folder, read-only, and has no
-// network. One session is one cage; it answers calls over stdin and stdout until it is closed.
+// Where an MCP server's code runs: a throwaway cage that sees only that server's folder, read-only, and reaches
+// only the credential proxy, or nothing while its internet access is off. One session is one cage; it answers calls over stdin and stdout until it is closed.
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
 import { randomUUID } from "crypto";
 import { createLogger } from "../logger";
@@ -30,6 +30,7 @@ import {
   type CageSlots,
 } from "./cage";
 import { LineReader, messageLine, parseCageMessage } from "./cageMessages";
+import { MCP_TRUST_SETUP } from "./containerCredentials";
 import type { IDockerClient } from "./dockerClient";
 import { LAUNCHER, SERVER_MOUNT, type LauncherCall, type LauncherMessage } from "./mcpServerLauncher";
 
@@ -76,8 +77,8 @@ export interface IMcpServerSession {
 }
 
 export interface IMcpServerSandbox {
-  /** `folder` is one folder of the MCP servers' root: a server's id, or a candidate being checked. */
-  open(folder: string, signal?: AbortSignal): Promise<IMcpServerSession>;
+  /** `folder` is one folder of the MCP servers' root: a server's id, or a candidate for `serverId` being checked. */
+  open(folder: string, signal?: AbortSignal, serverId?: string): Promise<IMcpServerSession>;
 }
 
 export interface McpServerSandboxOptions {
@@ -86,7 +87,19 @@ export interface McpServerSandboxOptions {
   volume: () => string;
   slots: CageSlots;
   seccompProfile: () => string;
+  /** The server's way out, or null while its internet access is off. Rejects when it cannot be set up. */
+  connect: (serverId: string) => Promise<McpServerEgress | null>;
 }
+
+/** A cage's only route: its server's own network, where the credential proxy is. */
+export interface McpServerEgress {
+  network: string;
+  env: Record<string, string>;
+  /** Called once the cage is gone. */
+  release(): void;
+}
+
+const RUN_LAUNCHER = ["node", "--input-type=module", "-e", LAUNCHER];
 
 /** The whole `docker run` argv for one MCP server cage. */
 export function mcpServerCageArgs(spec: {
@@ -95,8 +108,9 @@ export function mcpServerCageArgs(spec: {
   volume: string;
   folder: string;
   seccompProfile: string;
+  egress?: Pick<McpServerEgress, "network" | "env">;
 }): string[] {
-  const { folder, ...cage } = spec;
+  const { folder, egress, ...cage } = spec;
   return cageArgs({
     ...cage,
     kind: CAGE_KIND,
@@ -110,7 +124,8 @@ export function mcpServerCageArgs(spec: {
     interactive: true,
     timeoutS: MCP_SERVER_MAX_LIFETIME_S,
     termGraceS: MCP_SERVER_TERM_GRACE_S,
-    command: ["node", "--input-type=module", "-e", LAUNCHER],
+    ...egress,
+    command: egress ? ["sh", "-c", MCP_TRUST_SETUP, "sh", ...RUN_LAUNCHER] : RUN_LAUNCHER,
   });
 }
 
@@ -266,7 +281,7 @@ export class McpServerSandbox implements IMcpServerSandbox {
     private readonly opts: McpServerSandboxOptions,
   ) {}
 
-  async open(folder: string, signal?: AbortSignal): Promise<IMcpServerSession> {
+  async open(folder: string, signal?: AbortSignal, serverId = folder): Promise<IMcpServerSession> {
     const { slots } = this.opts;
     if (!(await slots.acquire(MCP_SERVER_SLOT_WAIT_MS, signal))) {
       if (signal?.aborted) throw new McpServerOpenError("aborted", "Stopped.");
@@ -274,10 +289,16 @@ export class McpServerSandbox implements IMcpServerSandbox {
       throw new McpServerOpenError("busy", "No MCP server sandbox freed up in time.");
     }
     let session: McpServerSession;
-    try {
-      session = this.start(folder, signal);
-    } catch (err) {
+    let egress: McpServerEgress | null = null;
+    const release = () => {
+      egress?.release();
       slots.release();
+    };
+    try {
+      egress = await this.opts.connect(serverId);
+      session = this.start(folder, egress, release, signal);
+    } catch (err) {
+      release();
       throw this.notStarted(folder, err instanceof Error ? err.message : String(err));
     }
 
@@ -298,7 +319,12 @@ export class McpServerSandbox implements IMcpServerSandbox {
     throw new McpServerOpenError("load_failed", "run.ts stopped while loading.");
   }
 
-  private start(folder: string, signal?: AbortSignal): McpServerSession {
+  private start(
+    folder: string,
+    egress: McpServerEgress | null,
+    release: () => void,
+    signal?: AbortSignal,
+  ): McpServerSession {
     const name = `paodo-mcp-${randomUUID()}`;
     const args = mcpServerCageArgs({
       name,
@@ -306,6 +332,7 @@ export class McpServerSandbox implements IMcpServerSandbox {
       volume: this.opts.volume(),
       folder,
       seccompProfile: this.opts.seccompProfile(),
+      ...(egress ? { egress: { network: egress.network, env: egress.env } } : {}),
     });
     const proc = spawn("docker", args, { stdio: ["pipe", "pipe", "pipe"] });
     const remove = async () => {
@@ -314,7 +341,7 @@ export class McpServerSandbox implements IMcpServerSandbox {
         log.warn({ event: "mcp_server_remove_failed", folder, cage: name, stderr }, "cage removal failed");
       }
     };
-    return new McpServerSession(proc, folder, remove, () => this.opts.slots.release(), signal);
+    return new McpServerSession(proc, folder, remove, release, signal);
   }
 
   private notStarted(folder: string, stderr: string): McpServerOpenError {

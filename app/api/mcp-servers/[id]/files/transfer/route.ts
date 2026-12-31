@@ -19,6 +19,6 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   return putFileTransfer(req, {
     dir: mcpServerDir(id),
     logContext: { mcpServerId: id, route: "mcp-server-files/transfer" },
-    checkTransfer: checkServerFiles(defaultMcpServerSandbox),
+    checkTransfer: checkServerFiles(defaultMcpServerSandbox, id),
   });
 }

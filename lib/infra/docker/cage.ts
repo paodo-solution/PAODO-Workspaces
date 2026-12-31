@@ -3,7 +3,7 @@
 import type { ChildProcess } from "child_process";
 import { CAGE_REMOVE_TIMEOUT_MS } from "../limits";
 import { watchDiskRoom } from "../storage/diskSpace";
-import type { DockerResult, IDockerClient } from "./dockerClient";
+import { envArgs, type DockerResult, type IDockerClient } from "./dockerClient";
 
 const VOLUME_LABEL = "com.paodo.volume";
 const managedLabel = (kind: string) => `com.paodo.managed=${kind}`;
@@ -47,6 +47,9 @@ export interface CageSpec {
   tmpfs?: string[];
   /** Keeps stdin open, for a cage the app talks to. */
   interactive?: boolean;
+  /** The Docker network to join; none when left out. */
+  network?: string;
+  env?: Record<string, string>;
   /** `timeout`, inside the cage, is what stops the command. */
   timeoutS: number;
   termGraceS: number;
@@ -69,7 +72,7 @@ export function cageArgs(spec: CageSpec): string[] {
     "--log-driver",
     "none",
     "--network",
-    "none",
+    spec.network ?? "none",
     "--read-only",
     "--tmpfs",
     `/tmp:rw,nosuid,nodev,size=${spec.tmpSize}`,
@@ -94,6 +97,7 @@ export function cageArgs(spec: CageSpec): string[] {
     "HOME=/tmp",
     "-e",
     `PATH=${SYSTEM_PATH}`,
+    ...envArgs(spec.env),
     ...spec.mounts.flatMap((mount) => ["--mount", mount]),
     "-w",
     spec.workdir,

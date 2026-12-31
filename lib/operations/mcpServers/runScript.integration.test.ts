@@ -54,7 +54,7 @@ const deps = {
     slots: new CageSlots(4),
     hasDiskRoom: async () => true,
   }),
-  servers: new McpServerSandbox(new DockerClient(), { ...options, slots: new CageSlots(4) }),
+  servers: new McpServerSandbox(new DockerClient(), { ...options, slots: new CageSlots(4), connect: async () => null }),
 };
 
 const object = (properties: object) => ({ type: "object", properties, required: Object.keys(properties) });

@@ -78,6 +78,7 @@ export const RESERVED_SECRET_NAMES: ReadonlySet<string> = new Set([
   "PATH",
   "HOME",
   "BASH_ENV",
+  "PAODO_PROXY_CA",
   "LD_PRELOAD",
   "LD_LIBRARY_PATH",
   "NVM_DIR",

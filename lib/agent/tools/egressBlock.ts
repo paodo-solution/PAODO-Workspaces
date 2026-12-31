@@ -79,15 +79,20 @@ function describeTarget(failure: Failure, online: boolean, allowed: string[], er
   return "";
 }
 
-function describeLimit(online: boolean, allowed: string[]): string {
-  if (!online) return "internet access is off for this workspace";
-  if (allowed.length === 0) return "this workspace has no allowed domains";
-  if (allowed.length > NAMED_HOSTS_MAX) return `this workspace can only access its ${allowed.length} allowed domains`;
-  return `this workspace can only access ${allowed.join(", ")}`;
+function describeLimit(online: boolean, allowed: string[], subject: string): string {
+  if (!online) return `internet access is off for ${subject}`;
+  if (allowed.length === 0) return `${subject} has no allowed domains`;
+  if (allowed.length > NAMED_HOSTS_MAX) return `${subject} can only access its ${allowed.length} allowed domains`;
+  return `${subject} can only access ${allowed.join(", ")}`;
 }
 
-/** The line explaining that `errorText` shows a refusal by the workspace's internet settings, or "" when it doesn't. */
-export function egressBlockMessage(policy: EgressPolicy | undefined, errorText: string, context = ""): string {
+/** The line explaining that `errorText` shows a refusal by the internet settings of `subject`, or "" when it doesn't. */
+export function egressBlockMessage(
+  policy: EgressPolicy | undefined,
+  errorText: string,
+  context = "",
+  subject = "this workspace",
+): string {
   if (!policy) return "";
   const failure = classify(errorText);
   if (!failure) return "";
@@ -96,5 +101,5 @@ export function egressBlockMessage(policy: EgressPolicy | undefined, errorText: 
   const allowed = online ? enforcedDomains(policy.domainAllowlist) : [];
   if (allowed === null) return "";
   const target = describeTarget(failure, online, allowed, errorText, context);
-  return target ? `${target}: ${describeLimit(online, allowed)}.` : "";
+  return target ? `${target}: ${describeLimit(online, allowed, subject)}.` : "";
 }

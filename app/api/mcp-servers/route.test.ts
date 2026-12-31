@@ -10,7 +10,11 @@ import { EXAMPLE_TOOL } from "@/lib/mcpServers/requirements";
 
 // The cage that loads run.ts to list its functions; what it sees is the folder as it would be saved.
 const openCage = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/infra/docker/defaultMcpServerSandbox", () => ({ defaultMcpServerSandbox: { open: openCage } }));
+const removeNetwork = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/infra/docker/defaultMcpServerSandbox", () => ({
+  defaultMcpServerSandbox: { open: openCage },
+  defaultMcpServerNetworks: { remove: removeNetwork },
+}));
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-servers-test-"));
 const REGISTRY = path.join(ROOT, ".mcp-servers.json");

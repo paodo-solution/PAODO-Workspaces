@@ -6,6 +6,8 @@ import { removeTree } from "../infra/archive/core";
 import { atomicSaveJson, readJsonList } from "../infra/jsonPersist";
 import { createLogger } from "../infra/logger";
 import { mcpServersContentDir, mcpServersRegistryFile } from "../infra/paths";
+import { isDomainAllowlist } from "../workspace/domain";
+import type { DomainAllowlist } from "../workspace/types";
 import { disconnectMcpServer, listMcpServerConnections } from "./connections";
 import { writeInitialFiles } from "./files";
 import { McpServerNameError, normalizeForUniqueness, validateMcpServerName } from "./name";
@@ -16,6 +18,14 @@ export interface McpServer {
   id: string;
   name: string;
   createdAt: string;
+  /** Off when absent, as for a server created or restored from before the setting existed. */
+  internetAccess?: boolean;
+  domainAllowlist?: DomainAllowlist;
+}
+
+export interface McpServerAccess {
+  internetAccess: boolean;
+  domainAllowlist: DomainAllowlist;
 }
 
 const REGISTRY_FILE = mcpServersRegistryFile();
@@ -42,6 +52,26 @@ export function getMcpServersForWorkspace(workspaceId: string): McpServer[] {
 
 export function getMcpServer(id: string): McpServer | undefined {
   return listMcpServers().find((server) => server.id === id);
+}
+
+/** A server's internet settings. A malformed allowlist turns access off rather than opening it. */
+export function accessOf({ internetAccess, domainAllowlist }: McpServer): McpServerAccess {
+  if (domainAllowlist === undefined || isDomainAllowlist(domainAllowlist)) {
+    return {
+      internetAccess: internetAccess === true,
+      domainAllowlist: domainAllowlist ?? { restricted: false, domains: [] },
+    };
+  }
+  return { internetAccess: false, domainAllowlist: { restricted: true, domains: [] } };
+}
+
+/** The registry only: lib/operations/mcpServers/access.ts keeps the proxy's policy in step. */
+export function saveMcpServerAccess(id: string, access: McpServerAccess): void {
+  const servers = listMcpServers();
+  atomicSaveJson(
+    REGISTRY_FILE,
+    servers.map((server) => (server.id === id ? { ...server, ...access } : server)),
+  );
 }
 
 function assertNameAvailable(name: string, servers: McpServer[], exceptId?: string): void {

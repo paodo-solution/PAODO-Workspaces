@@ -11,6 +11,7 @@ const toJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 const INITIAL_RUN_FILE = `// ${SERVER_FILE}: what this MCP server is for, read by the agents that use it.
 // ${TOOLS_FILE}: the tools agents can call, in the standard MCP format.
 // ${RUN_FILE}: the code PAODO runs, one function per tool, same name, returning plain data.
+// Internet access and secrets are set in PAODO. A secret named API_KEY is process.env.API_KEY, for its domains only.
 export const tools = {};
 `;
 

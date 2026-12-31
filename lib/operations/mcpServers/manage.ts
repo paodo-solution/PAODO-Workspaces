@@ -3,6 +3,8 @@
 import { AppError, requireNonEmptyString, requireString } from "@/lib/errors/appError";
 import { readInstructions, readTools, writeInstructions, type ToolSummary } from "@/lib/mcpServers/files";
 import { MAX_INSTRUCTIONS_LENGTH } from "@/lib/mcpServers/layout";
+import { defaultMcpServerNetworks } from "@/lib/infra/docker/defaultMcpServerSandbox";
+import { forgetMcpServerAccess } from "./access";
 import * as store from "@/lib/mcpServers/store";
 import type { McpServer } from "@/lib/mcpServers/store";
 
@@ -78,6 +80,9 @@ export async function updateMcpServer(id: string, input: Record<string, unknown>
 
 export async function deleteMcpServer(id: string): Promise<{ deleted: true }> {
   requireServer(id);
+  // Secrets and policy first: if the deletion then fails, the server is left with less access, never more.
+  forgetMcpServerAccess(id);
   await store.deleteMcpServer(id);
+  await defaultMcpServerNetworks.remove(id);
   return { deleted: true };
 }

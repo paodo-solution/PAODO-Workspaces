@@ -7,6 +7,9 @@ vi.mock("../services", () => ({
   getContainers: () => ({ sweepManagedNetworks: sweep }),
 }));
 
+const { mcpSweep } = vi.hoisted(() => ({ mcpSweep: vi.fn(async () => {}) }));
+vi.mock("./defaultMcpServerSandbox", () => ({ defaultMcpServerNetworks: { sweep: mcpSweep } }));
+
 import { startNetworkReaper, stopNetworkReaper, _reapTick } from "./networkReaper";
 
 describe("networkReaper", () => {
@@ -72,6 +75,7 @@ describe("networkReaper", () => {
     process.env.NETWORK_REAP_GRACE_MS = "0";
     await _reapTick();
     expect(sweep).toHaveBeenCalledWith(0);
+    expect(mcpSweep).toHaveBeenLastCalledWith(0);
     delete process.env.NETWORK_REAP_GRACE_MS;
   });
 });

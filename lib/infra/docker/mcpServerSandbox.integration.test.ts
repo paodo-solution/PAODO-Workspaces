@@ -53,6 +53,7 @@ const sandbox = new McpServerSandbox(new DockerClient(), {
   volume: () => VOLUME,
   slots: new CageSlots(4),
   seccompProfile: driveCageSeccompPath,
+  connect: async () => null,
 });
 
 const GOOD = `
@@ -198,6 +199,7 @@ for p,c in json.load(sys.stdin).items():
       volume: () => VOLUME,
       slots: new CageSlots(2),
       seccompProfile: driveCageSeccompPath,
+      connect: async () => null,
     });
     let open = 0;
     let most = 0;
@@ -269,6 +271,7 @@ for p,c in json.load(sys.stdin).items():
       volume: () => VOLUME,
       slots: new CageSlots(1),
       seccompProfile: driveCageSeccompPath,
+      connect: async () => null,
     });
     await expect(one.open("gone")).rejects.toMatchObject({ reason: "not_started" });
     await expect(one.open("syntax")).rejects.toMatchObject({ reason: "load_failed" });

@@ -11,7 +11,7 @@ const RELAY_PORT = 3128;
 export const RELAY_PROXY_URL = `http://127.0.0.1:${RELAY_PORT}`;
 
 // The relay's upstream: the credproxy sidecar, reached by its alias on the workspace network.
-const CREDENTIAL_PROXY_PORT = process.env.CREDENTIAL_PROXY_PORT ?? "9998";
+export const CREDENTIAL_PROXY_PORT = process.env.CREDENTIAL_PROXY_PORT ?? "9998";
 const CREDENTIAL_PROXY_ALIAS = process.env.CREDENTIAL_PROXY_ALIAS ?? "credproxy";
 
 // Runs as nobody: the agent (uid 1000) can neither read its config nor signal it. Root can't

@@ -142,3 +142,31 @@ describe("callTool", () => {
     expect(failure.message).not.toMatch(/SyntaxError|\/server/);
   });
 });
+
+describe("a tool its server's settings kept from the internet", () => {
+  const refused = "fetch failed (https://api.x.com): Proxy response (403) !== 200 when HTTP Tunneling";
+  const failWith = async (error: string, access: object) => {
+    const { saveMcpServerAccess } = await import("@/lib/mcpServers/store");
+    saveMcpServerAccess(serverId, access as never);
+    run.mockResolvedValue({ outcome: "error", error });
+    return call().catch((err: Error) => err.message);
+  };
+
+  it("says which host was refused and what the server can reach", async () => {
+    const access = { internetAccess: true, domainAllowlist: { restricted: true, domains: ["api.y.com"] } };
+    expect(await failWith(refused, access)).toBe(
+      `Cannot reach api.x.com: the MCP server "dates" can only access api.y.com. The tool said: ${refused}`,
+    );
+  });
+
+  it("says so when internet access is off, which is also the default", async () => {
+    const offline = "fetch failed (https://api.x.com): getaddrinfo EAI_AGAIN api.x.com";
+    const start = 'Cannot reach api.x.com: internet access is off for the MCP server "dates".';
+    expect(await failWith(offline, { internetAccess: false })).toContain(start);
+    expect(await failWith(offline, { internetAccess: undefined })).toContain(start);
+  });
+
+  it("keeps the tool's own words for any other failure", async () => {
+    expect(await failWith("No such customer.", { internetAccess: false })).toBe("No such customer.");
+  });
+});

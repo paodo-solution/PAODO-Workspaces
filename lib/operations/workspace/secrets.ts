@@ -9,7 +9,6 @@ import {
 } from "@/lib/infra/security/workspaceSecretStore";
 import { blockedHosts, isValidDomain } from "@/lib/workspace/domain";
 import { WorkspaceUpdateError, WorkspaceUpdateFailure } from "./errors";
-import type { WorkspaceLookup } from "./read";
 import type { Workspace } from "@/lib/workspace/types";
 
 // Exported so callers that publish an input contract (the CLI's schema) state the same rule this
@@ -37,6 +36,11 @@ export interface WorkspaceSecretInput {
   domains: string[];
 }
 
+/** Who holds the secrets: a workspace, or an MCP server under its proxy principal. */
+export interface SecretHolderLookup {
+  getWorkspace(id: string): Pick<Workspace, "internetAccess" | "domainAllowlist"> | undefined;
+}
+
 /** The raw per-secret metadata the store hands back, before this module derives `blockedBy` from it. */
 type SecretMeta = ReturnType<typeof listSecretMeta>[number];
 
@@ -53,7 +57,10 @@ export interface SecretDeleter {
 type SecretBlocker = "internetAccess" | "domainAllowlist";
 
 // A missing workspace reads as no egress. Spread in, so the key is absent when nothing blocks.
-function blockedFor(workspace: Workspace | undefined, domains: string[]): { blockedBy?: SecretBlocker } {
+function blockedFor(
+  workspace: ReturnType<SecretHolderLookup["getWorkspace"]>,
+  domains: string[],
+): { blockedBy?: SecretBlocker } {
   if (!workspace?.internetAccess) return { blockedBy: "internetAccess" };
   const blocked = blockedHosts(domains, workspace.domainAllowlist);
   return blocked.length > 0 && blocked.length === domains.length ? { blockedBy: "domainAllowlist" } : {};
@@ -76,7 +83,7 @@ function defaultSecretStore(): SecretStore & SecretDeleter {
 export function deleteWorkspaceSecret(
   id: string,
   name: string,
-  store: WorkspaceLookup = getStore(),
+  store: SecretHolderLookup = getStore(),
   secrets: SecretDeleter = defaultSecretStore(),
 ): boolean | null {
   if (!store.getWorkspace(id)) return null;
@@ -114,7 +121,7 @@ export function validateSecret(input: unknown): WorkspaceSecretInput {
 // unspendable ones.
 export function listWorkspaceSecrets(
   id: string,
-  store: WorkspaceLookup = getStore(),
+  store: SecretHolderLookup = getStore(),
   secrets: Pick<SecretStore, "read"> = defaultSecretStore(),
 ): ThirdPartySecret[] {
   const workspace = store.getWorkspace(id);
@@ -129,7 +136,7 @@ export function listWorkspaceSecrets(
 export function storeWorkspaceSecret(
   id: string,
   input: WorkspaceSecretInput,
-  store: WorkspaceLookup = getStore(),
+  store: SecretHolderLookup = getStore(),
   secrets: SecretStore = defaultSecretStore(),
 ): ThirdPartySecret {
   const saved = secrets.save(id, input.name, input.value, input.domains);

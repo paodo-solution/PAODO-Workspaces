@@ -9,7 +9,7 @@ import { incompleteFiles, requireCompleteFiles } from "@/lib/mcpServers/requirem
 import { mcpServerDir } from "@/lib/mcpServers/store";
 import type { TransferCheck } from "@/lib/operations/files/transfer";
 
-export function checkServerFiles(sandbox: IMcpServerSandbox): TransferCheck {
+export function checkServerFiles(sandbox: IMcpServerSandbox, serverId: string): TransferCheck {
   return async (after) => {
     const tools = await requireCompleteFiles(after.read);
     // Nothing to look for, and a new server should not need Docker to be edited.
@@ -19,7 +19,7 @@ export function checkServerFiles(sandbox: IMcpServerSandbox): TransferCheck {
     const dir = mcpServerDir(candidate);
     try {
       await after.copyTo(dir);
-      const functions = await loadFunctions(sandbox, candidate);
+      const functions = await loadFunctions(sandbox, candidate, serverId);
       const missing = tools.filter((tool) => !functions.has(tool));
       if (missing.length) {
         throw incompleteFiles(
@@ -32,9 +32,14 @@ export function checkServerFiles(sandbox: IMcpServerSandbox): TransferCheck {
   };
 }
 
-async function loadFunctions(sandbox: IMcpServerSandbox, folder: string): Promise<ReadonlySet<string>> {
+// With the server's own secrets and internet access, as run.ts may need them to load.
+async function loadFunctions(
+  sandbox: IMcpServerSandbox,
+  folder: string,
+  serverId: string,
+): Promise<ReadonlySet<string>> {
   try {
-    const session = await sandbox.open(folder);
+    const session = await sandbox.open(folder, undefined, serverId);
     await session.close();
     return session.functions;
   } catch (err) {

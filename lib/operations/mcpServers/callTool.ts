@@ -1,5 +1,6 @@
 // Runs one tool of an MCP server: its arguments are checked against tools.json before its code runs, its answer
 // after. Who may call it is the caller's to check.
+import { egressBlockMessage } from "@/lib/agent/tools/egressBlock";
 import { formatSchemaErrors } from "@/lib/jsonSchema/formatErrors";
 import {
   isOpenError,
@@ -12,7 +13,7 @@ import { MCP_TOOL_TIMEOUT_MS } from "@/lib/infra/limits";
 import { createLogger } from "@/lib/infra/logger";
 import { readToolDefinition, type ToolDefinition } from "@/lib/mcpServers/files";
 import { matchesSchema, toolSchemaValidator } from "@/lib/mcpServers/schema";
-import { getMcpServer, mcpServerDir } from "@/lib/mcpServers/store";
+import { accessOf, getMcpServer, mcpServerDir, type McpServer } from "@/lib/mcpServers/store";
 
 const log = createLogger("mcpToolCall");
 
@@ -95,7 +96,7 @@ async function run({ serverId, tool, args }: ToolCall, openSession: () => Promis
   if (!session.functions.has(tool)) {
     throw new ToolCallError("unavailable", `"${tool}" has no code behind it. Its MCP server needs fixing.`);
   }
-  const result = resultOf(await session.call(tool, args), tool);
+  const result = resultOf(await session.call(tool, args), tool, server);
   checkAnswer(definition, result);
   return result;
 }
@@ -135,13 +136,16 @@ function checkAnswer(definition: ToolDefinition, result: unknown): void {
   );
 }
 
-function resultOf(outcome: ToolOutcome, tool: string): unknown {
+function resultOf(outcome: ToolOutcome, tool: string, server: McpServer): unknown {
   switch (outcome.outcome) {
     case "result":
       return outcome.result;
-    case "error":
-      // The tool's own words, minus where its files are.
-      throw new ToolCallError("tool_failed", outcome.error.replaceAll(`${SERVER_MOUNT}/`, ""));
+    case "error": {
+      // The tool's own words, minus where its files are, after the reason when the server's settings are to blame.
+      const refusal = egressBlockMessage(accessOf(server), outcome.error, "", `the MCP server "${server.name}"`);
+      const said = outcome.error.replaceAll(`${SERVER_MOUNT}/`, "");
+      throw new ToolCallError("tool_failed", refusal ? `${refusal} The tool said: ${said}` : said);
+    }
     case "timed_out":
       throw new ToolCallError("timed_out", `"${tool}" was stopped after ${MCP_TOOL_TIMEOUT_MS / 1000}s.`);
     case "out_of_memory":

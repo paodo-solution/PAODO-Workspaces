@@ -55,6 +55,8 @@ const eslintConfig = defineConfig([
     files: ["**/*.ts", "**/*.tsx"],
     ignores: [
       "**/*.test.ts",
+      // The credential proxy its integration test runs in a container; nothing else imports it.
+      "lib/operations/mcpServers/egress.fixture.ts",
       "proxyEntry.ts",
       "llmProxyEntry.ts",
       "vaultInitEntry.ts",

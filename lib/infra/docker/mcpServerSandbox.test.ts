@@ -41,6 +41,14 @@ describe("mcpServerCageArgs", () => {
     }
   });
 
+  it("joins its server's network when online, trusting the proxy before any of its code runs", () => {
+    const joined = mcpServerCageArgs({ ...SPEC, egress: { network: "mcpnet_s1", env: { API_KEY: "p1" } } }).join(" ");
+    expect(joined).toContain("--network mcpnet_s1 --read-only");
+    expect(joined).not.toContain("--network none");
+    expect(joined).toContain("-e API_KEY=p1");
+    expect(joined).toMatch(/timeout -k 5 600 sh -c .*exec "\$@" sh node --input-type=module -e/);
+  });
+
   it.each(["", "..", "../ws1", "a/b", ".mcp-servers"])("refuses to mount %j", (folder) => {
     expect(() => mcpServerCageArgs({ ...SPEC, folder })).toThrow(/refusing to mount/);
   });

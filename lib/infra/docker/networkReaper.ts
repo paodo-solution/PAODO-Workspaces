@@ -1,6 +1,7 @@
-// Lazily reclaims workspace networks that stop() emptied: deleting a bridge inline reloads host routing and
+// Lazily reclaims the networks workspaces and MCP servers no longer use: deleting a bridge inline reloads host routing and
 // blips the Cloudflare tunnel. sweepManagedNetworks() is idempotent, so the tick is cheap.
 import { getContainers } from "../services";
+import { defaultMcpServerNetworks } from "./defaultMcpServerSandbox";
 import { createLogger } from "../logger";
 import { globalSingleton } from "../globalSingleton";
 
@@ -28,6 +29,7 @@ async function tick(): Promise<void> {
   state.running = true;
   try {
     await getContainers().sweepManagedNetworks(graceMs());
+    await defaultMcpServerNetworks.sweep(graceMs());
   } catch (err) {
     log.warn({ err }, "network reaper tick failed");
   } finally {

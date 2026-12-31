@@ -17,15 +17,31 @@ export interface LauncherCall {
   args: unknown;
 }
 
-// console.log goes to stderr, so a tool that prints never mixes with the answers. Kept free of TypeScript and
-// backslashes, since it travels as a `node -e` argument.
+// Prints go to stderr, never among the answers. fetch names the host it could not reach, for callTool.ts to explain
+// a refusal. Free of TypeScript and backslashes, since it travels as a `node -e` argument.
 export const LAUNCHER = `
 const { createInterface } = await import("node:readline");
 const write = process.stdout.write.bind(process.stdout);
 process.stdout.write = process.stderr.write.bind(process.stderr);
 const EOL = String.fromCharCode(10);
 const send = (message) => write(EOL + ${JSON.stringify(MESSAGE_PREFIX)} + JSON.stringify(message) + EOL);
-const reason = (err) => String(err instanceof Error ? err.message : err).slice(0, ${MCP_TOOL_MAX_ERROR_CHARS});
+const messages = (err) => (err instanceof Error ? [err.message, ...messages(err.cause)] : err ? [String(err)] : []);
+const reason = (err) =>
+  messages(err).filter((text, i, all) => text && !all.slice(0, i).some((said) => said.includes(text))).join(": ")
+    .slice(0, ${MCP_TOOL_MAX_ERROR_CHARS}) || "The tool failed without a message.";
+
+const plainFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  try {
+    return await plainFetch(input, init);
+  } catch (err) {
+    if (err instanceof TypeError && err.cause) {
+      const { origin } = new URL(input instanceof Request ? input.url : input);
+      err.message = err.message + " (" + origin + "): " + messages(err.cause).join(": ");
+    }
+    throw err;
+  }
+};
 
 async function answer(fn, args) {
   const result = await fn(args);
