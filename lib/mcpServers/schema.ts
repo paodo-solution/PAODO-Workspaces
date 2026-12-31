@@ -2,13 +2,26 @@
 import vm from "vm";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import draft7 from "ajv/dist/refs/json-schema-draft-07.json";
-import { MCP_SCHEMA_CHECK_TIMEOUT_MS } from "../infra/limits";
+import { MCP_SCHEMA_CHECK_TIMEOUT_MS, MCP_SCHEMAS_KEPT } from "../infra/limits";
 
 /** Throws when the schema is broken. The 2020-12 dialect is MCP's default; draft-07 is common too. */
 export function compileToolSchema(schema: Record<string, unknown>): ValidateFunction {
   const ajv = new Ajv2020({ allErrors: true, strict: false, logger: false });
   ajv.addMetaSchema(draft7);
   return ajv.compile(schema);
+}
+
+const kept = new Map<string, ValidateFunction>();
+
+// Compiling blocks the app for up to 40ms, so calls share the last ones used, keyed by content: an edited schema is
+// never checked with its old rules. Being shared, `errors` must be read before awaiting anything.
+export function toolSchemaValidator(schema: Record<string, unknown>): ValidateFunction {
+  const key = JSON.stringify(schema);
+  const validate = kept.get(key) ?? compileToolSchema(schema);
+  kept.delete(key);
+  kept.set(key, validate);
+  if (kept.size > MCP_SCHEMAS_KEPT) kept.delete(kept.keys().next().value!);
+  return validate;
 }
 
 // This runs in the app's own process, where a badly written `pattern` could freeze every user for hours. A vm's

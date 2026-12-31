@@ -72,6 +72,33 @@ describe("callTool", () => {
     );
   });
 
+  it("checks with the tool's current rules, even right after they changed", async () => {
+    run.mockResolvedValue({ outcome: "result", result: { days: 364 } });
+    const { mcpServerDir } = await import("@/lib/mcpServers/store");
+    const file = path.join(mcpServerDir(serverId), "tools.json");
+    const before = fs.readFileSync(file, "utf8");
+    await call();
+    try {
+      const stricter = {
+        ...EXAMPLE_TOOL,
+        inputSchema: { ...EXAMPLE_TOOL.inputSchema, required: ["from", "to", "zone"] },
+      };
+      fs.writeFileSync(file, JSON.stringify({ tools: [stricter] }));
+      await expect(call()).rejects.toThrow(/field 'zone' is required/);
+    } finally {
+      fs.writeFileSync(file, before);
+    }
+    expect(await call()).toEqual({ days: 364 });
+  });
+
+  it("gives parallel calls each their own refusal", async () => {
+    const wrong = [{ from: "2026-01-01" }, { to: "2026-12-31" }, { from: "2026-01-01" }];
+    const refusals = await Promise.all(
+      wrong.map((input) => call("days_between", input).catch((err: Error) => err.message)),
+    );
+    expect(refusals.map((text) => /field '(\w+)' is required/.exec(String(text))?.[1])).toEqual(["to", "from", "to"]);
+  });
+
   it("passes the tool's own error on, without where its files are", async () => {
     run.mockResolvedValue({ outcome: "error", error: "ENOENT: no such file, open '/server/data/x.json'" });
     await expect(call()).rejects.toMatchObject({

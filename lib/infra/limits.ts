@@ -111,6 +111,8 @@ export const MCP_TOOL_MAX_RESULT_BYTES = 1024 * 1024;
 export const MCP_TOOL_MAX_ERROR_CHARS = 2_000;
 /** Checking one value against a tool's schema, which blocks the app while it runs. It takes about 1ms. */
 export const MCP_SCHEMA_CHECK_TIMEOUT_MS = 500;
+/** Compiled schemas kept in memory, two per tool. Up to about 350KB each. */
+export const MCP_SCHEMAS_KEPT = 100;
 
 /** Removing a throwaway container. Docker can hang on one, which must not keep its slot or stop the app's boot. */
 export const CAGE_REMOVE_TIMEOUT_MS = 15_000;

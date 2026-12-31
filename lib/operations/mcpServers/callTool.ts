@@ -11,7 +11,7 @@ import { SERVER_MOUNT } from "@/lib/infra/docker/mcpServerLauncher";
 import { MCP_TOOL_TIMEOUT_MS } from "@/lib/infra/limits";
 import { createLogger } from "@/lib/infra/logger";
 import { readToolDefinition, type ToolDefinition } from "@/lib/mcpServers/files";
-import { compileToolSchema, matchesSchema } from "@/lib/mcpServers/schema";
+import { matchesSchema, toolSchemaValidator } from "@/lib/mcpServers/schema";
 import { getMcpServer, mcpServerDir } from "@/lib/mcpServers/store";
 
 const log = createLogger("mcpToolCall");
@@ -102,7 +102,7 @@ async function run({ serverId, tool, args }: ToolCall, openSession: () => Promis
 
 function compiled(definition: ToolDefinition, field: "inputSchema" | "outputSchema") {
   try {
-    return compileToolSchema(definition[field]);
+    return toolSchemaValidator(definition[field]);
   } catch (cause) {
     throw withCause(new ToolCallError("unavailable", `"${definition.name}" is not defined correctly.`), cause);
   }
