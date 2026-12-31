@@ -12,7 +12,7 @@ import { SERVER_MOUNT } from "@/lib/infra/docker/mcpServerLauncher";
 import { MCP_TOOL_TIMEOUT_MS } from "@/lib/infra/limits";
 import { createLogger } from "@/lib/infra/logger";
 import { readToolDefinition, type ToolDefinition } from "@/lib/mcpServers/files";
-import { matchesSchema, toolSchemaValidator } from "@/lib/mcpServers/schema";
+import { matchesSchema, toolSchemaValidator, tooBigToCheck } from "@/lib/mcpServers/schema";
 import { accessOf, getMcpServer, mcpServerDir, type McpServer } from "@/lib/mcpServers/store";
 
 const log = createLogger("mcpToolCall");
@@ -118,6 +118,12 @@ function matches(definition: ToolDefinition, validate: ReturnType<typeof compile
 }
 
 function checkArguments(definition: ToolDefinition, args: unknown): void {
+  if (tooBigToCheck(args)) {
+    throw new ToolCallError(
+      "invalid_arguments",
+      `Arguments for "${definition.name}" are too large or deeply nested. Send less data in one call.`,
+    );
+  }
   const validate = compiled(definition, "inputSchema");
   if (matches(definition, validate, args)) return;
   throw new ToolCallError(
@@ -128,6 +134,9 @@ function checkArguments(definition: ToolDefinition, args: unknown): void {
 }
 
 function checkAnswer(definition: ToolDefinition, result: unknown): void {
+  if (tooBigToCheck(result)) {
+    throw new ToolCallError("invalid_answer", `"${definition.name}" returned too large or deeply nested a value.`);
+  }
   const validate = compiled(definition, "outputSchema");
   if (matches(definition, validate, result)) return;
   throw new ToolCallError(

@@ -31,7 +31,7 @@ import {
   volumeMount,
 } from "./cage";
 import type { Slots } from "../slots";
-import { LineReader, messageLine, parseCageMessage } from "./cageMessages";
+import { asTextArray, LineReader, messageLine, parseCageMessage } from "./cageMessages";
 import type { IDockerClient } from "./dockerClient";
 import {
   CATALOG_MOUNT,
@@ -209,10 +209,12 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
         // Each honest command is a process waiting for its answer, so there are never more than the cage may run.
         if (++unanswered > MCP_TERMINAL_PIDS) return stopFlood();
         const { id } = message;
-        void onCommand(message.argv.map(String)).then((reply) => tell({ id, ...reply }, () => unanswered--));
+        void onCommand(asTextArray(message.argv)).then((reply) => tell({ id, ...reply }, () => unanswered--));
       }
     };
-    const lines = new LineReader(MAX_LINE_BYTES, receive, stopFlood);
+    const onLineError = (err: unknown) =>
+      log.warn({ event: "mcp_terminal_message_dropped", outcome: "message_ignored", workspaceId, err }, "bad message");
+    const lines = new LineReader(MAX_LINE_BYTES, receive, stopFlood, onLineError);
     proc.stdout.on("data", (chunk: Buffer) => {
       received += chunk.length;
       if (received > MCP_TERMINAL_MAX_STREAM_BYTES) stopFlood();

@@ -12,6 +12,8 @@ export class LineReader {
     private readonly onLine: (line: string) => void,
     /** Called for each piece past the ceiling; the line is dropped. */
     private readonly onOverflow: () => void,
+    /** A line's handler threw. Runs on untrusted cage output, so a throw here must never reach the process. */
+    private readonly onError?: (err: unknown) => void,
   ) {}
 
   push(chunk: Buffer): void {
@@ -21,10 +23,19 @@ export class LineReader {
       const line = Buffer.concat(this.pieces).toString("utf-8");
       this.pieces = [];
       this.bytes = 0;
-      this.onLine(line);
+      this.deliver(line);
       start = end + 1;
     }
     this.append(chunk.subarray(start));
+  }
+
+  // The cage's code shares this stream, so a single crafted line must drop, never crash the app that reads it.
+  private deliver(line: string): void {
+    try {
+      this.onLine(line);
+    } catch (err) {
+      this.onError?.(err);
+    }
   }
 
   private append(piece: Buffer): void {
@@ -52,3 +63,10 @@ export function parseCageMessage(line: string): Record<string, unknown> | null {
     return null;
   }
 }
+
+// A cage can put anything in a message field, so `String(value)` on it can throw (a poisoned toString/valueOf)
+// or overflow the stack (a deeply nested array). A field is text only if it already is a string.
+export const asText = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** An argv-style array, each non-string element flattened to "": a hostile element can never be converted. */
+export const asTextArray = (value: unknown): string[] => (Array.isArray(value) ? value.map(asText) : []);

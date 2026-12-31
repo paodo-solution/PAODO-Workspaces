@@ -317,6 +317,24 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
     expect(await sh(`mcp call math echo '${text}'`)).toMatchObject({ code: 0, out: text, err: "" });
   });
 
+  it("survives a forged command whose argv no String() could convert, and the script goes on", async () => {
+    const hostile = JSON.stringify({ type: "command", id: 998, argv: [{ toString: 1, valueOf: 1 }, ["x"]] });
+    const { out, outcome } = await sh(`
+      for p in /proc/[0-9]*; do printf '\\n@paodo %s\\n' '${hostile}' > $p/fd/1; done 2>/dev/null
+      echo '@paodo {"type":"exit"}'; ${DAYS}`);
+    expect(outcome).toBe("exited");
+    expect(out).toContain('{"days":364}');
+  });
+
+  it("refuses arguments too large to check without stalling, and the next call works", async () => {
+    // 15000 nodes is over the check's size cap yet well under the terminal's per-request byte ceiling.
+    const { out, err } = await sh(
+      `python3 -c "import json;print(json.dumps(list(range(15000))))" | mcp call math add -; ${DAYS}`,
+    );
+    expect(err).toContain("too large or deeply nested");
+    expect(out).toContain('{"days":364}');
+  });
+
   it("stops a script that floods the app, even with the terminal's program frozen", async () => {
     const forged = JSON.stringify({ type: "command", id: 1, argv: [] });
     const output = JSON.stringify({ type: "output", stream: "stdout", data: "a".repeat(60_000) });

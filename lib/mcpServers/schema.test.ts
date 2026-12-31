@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MCP_SCHEMAS_KEPT } from "../infra/limits";
-import { matchesSchema, toolSchemaValidator } from "./schema";
+import { matchesSchema, MAX_VALUE_NODES, toolSchemaValidator, tooBigToCheck } from "./schema";
 
 const numberUpTo = (maximum: number) => ({
   type: "object",
@@ -39,5 +39,22 @@ describe("toolSchemaValidator", () => {
     toolSchemaValidator(numberUpTo(5000));
     expect(toolSchemaValidator(numberUpTo(1000))).toBe(first);
     expect(toolSchemaValidator(numberUpTo(1001))).not.toBe(second);
+  });
+});
+
+describe("tooBigToCheck", () => {
+  it("passes ordinary values and refuses an oversize or too-deep one", () => {
+    expect(tooBigToCheck({ a: 1, b: ["x", "y"], c: { d: true } })).toBe(false);
+    expect(tooBigToCheck(Array.from({ length: MAX_VALUE_NODES * 2 }, (_, i) => i))).toBe(true);
+    let deep: unknown = 0;
+    for (let i = 0; i < 500; i += 1) deep = [deep];
+    expect(tooBigToCheck(deep)).toBe(true);
+  });
+
+  it("counts a huge value cheaply, stopping at the ceiling instead of walking it all", () => {
+    const huge = Array.from({ length: MAX_VALUE_NODES * 100 }, () => ({ a: 1 }));
+    const started = Date.now();
+    expect(tooBigToCheck(huge)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(100);
   });
 });

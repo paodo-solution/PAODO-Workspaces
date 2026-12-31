@@ -21,7 +21,7 @@ import {
 import { mcpServerContentSubpath } from "../paths";
 import { cageArgs, isDockerRefusal, mountableId, removeCage, StreamHead, sweepCages, volumeMount } from "./cage";
 import type { Slots } from "../slots";
-import { LineReader, messageLine, parseCageMessage } from "./cageMessages";
+import { asText, asTextArray, LineReader, messageLine, parseCageMessage } from "./cageMessages";
 import { MCP_TRUST_SETUP } from "./containerCredentials";
 import type { IDockerClient } from "./dockerClient";
 import { LAUNCHER, SERVER_MOUNT, type LauncherCall, type LauncherMessage } from "./mcpServerLauncher";
@@ -131,8 +131,8 @@ function parseMessage(line: string): LauncherMessage | null {
   const message = parseCageMessage(line);
   if (!message) return null;
   const { type, id, functions } = message;
-  const error = String(message.error ?? "").slice(0, MCP_TOOL_MAX_ERROR_CHARS);
-  if (type === "ready" && Array.isArray(functions)) return { type, functions: functions.map(String) };
+  const error = asText(message.error).slice(0, MCP_TOOL_MAX_ERROR_CHARS);
+  if (type === "ready" && Array.isArray(functions)) return { type, functions: asTextArray(functions) };
   if (type === "load_failed") return { type, error };
   if (type === "result" && typeof id === "number") return { type, id, result: message.result };
   if (type === "error" && typeof id === "number") return { type, id, error };
@@ -162,6 +162,8 @@ class McpServerSession implements IMcpServerSession {
       MAX_LINE_BYTES,
       (line) => this.receive(line),
       () => this.stopFlood(),
+      (err) =>
+        log.warn({ event: "mcp_server_message_dropped", outcome: "message_ignored", folder, err }, "bad message"),
     );
     proc.stdout.on("data", (chunk: Buffer) => lines.push(chunk));
     proc.stderr.on("data", (chunk: Buffer) => this.stderr.push(chunk));
