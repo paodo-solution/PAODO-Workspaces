@@ -34,25 +34,57 @@ Set:
 
 - `PAODO_AUTH_MODE` to `basic` or `iap`, and the variables that mode requires;
 - `PAODO_TRUSTED_HOSTS` to the UI's domain (comma-separated if several);
-- `MAX_CONCURRENT_AGENT_RUNS` to the instance-wide emergency ceiling (start with `10`);
-- optional container resource limits and timeouts.
+- optionally, how much runs at once (see [Capacity](#capacity)).
 
 After startup, enter at least one supported LLM provider key in **Settings → Provider API keys**.
 Provider keys do not belong in `.env`.
 
-The ceiling counts chat, API, scheduled, MCP, and nested agent-to-agent runs together. A request
-above it is rejected immediately with `CAPACITY_REACHED`; PAODO does not queue it yet.
+### Capacity
 
-### Capacity test profile
+Two settings size PAODO to your server:
 
-Keep VPS experiments to these five adjustable walls:
+| Setting                     | Default | What it limits                                                             |
+| --------------------------- | ------- | -------------------------------------------------------------------------- |
+| `MAX_CONCURRENT_AGENT_RUNS` | `10`    | Agents at work: chat, API, scheduled, MCP and agent-to-agent runs together |
+| `MAX_CONCURRENT_SCRIPTS`    | `8`     | Scripts those agents run on MCP servers and drives, together               |
+
+Starting points. Only the 1-core, 6 GB row was measured; the others are estimates to check on your own work:
+
+| Server         | Agents | Scripts |
+| -------------- | ------ | ------- |
+| 1 core, 4 GB   | 5      | 4       |
+| 1 core, 6 GB   | 10     | 8       |
+| 4 cores, 16 GB | 20     | 16      |
+
+Too low, and agents wait longer. Too high, and everything slows down until memory runs short.
+
+PAODO handles the rest by itself:
+
+- **When it is full, work waits its turn**, up to 2 minutes and in arrival order, then is refused with a clear
+  message (`CAPACITY_REACHED` for an agent run). Past 50 waiting runs, the next is refused at once.
+- **The app comes first** when the CPU is full (`cpu_shares` in the compose files), so the UI stays responsive
+  while agents slow down.
+- **1 GB of memory stays free.** Under it nothing new starts, except one agent and one script when none is
+  running. On a 2 GB server that is most of the time: expect about one agent at once.
+
+An agent that calls another keeps its own place while it waits. If callers hold every place, their calls are
+refused after 2 minutes: raise `MAX_CONCURRENT_AGENT_RUNS` if your agents call each other a lot.
+
+`DRIVE_TERMINAL_MAX_CONCURRENT` no longer does anything: `MAX_CONCURRENT_SCRIPTS` replaces it, and the app logs
+`retired_capacity_settings` at startup if it is still set.
+
+#### Advanced limits
+
+Most servers never need these. The values below are the defaults:
 
 ```env
-MAX_CONCURRENT_AGENT_RUNS=10
 APP_MEMORY_LIMIT=2g
-APP_CPUS=2.0
-CONTAINER_MEMORY=1g
+APP_CPUS=0                       # 0: no ceiling, the app has priority instead
+CONTAINER_MEMORY=1g              # per workspace
 CONTAINER_CPUS=1.0
+CONTAINER_PIDS_LIMIT=512
+EXEC_SILENCE_TIMEOUT_MS=300000   # a shell command with no output for this long is stopped
+EXEC_MAX_TIMEOUT_MS=1800000      # and so is one that runs this long in total
 ```
 
 `CONTAINER_PIDS_LIMIT=512` is a safety wall rather than a performance target; change it only when a
@@ -69,8 +101,10 @@ The structured application log provides the capacity trail needed to compare exp
 
 - `capacity_guardrails_configured` records the profile read at application startup;
 - `workspace_container_capacity_applied` records the limits stamped onto a new workspace container;
-- `agent_run_started` and `agent_run_completed` record active and maximum agent-run counts;
-- `agent_execution_capacity_reached` records a run refused by the emergency ceiling.
+- `agent_run_started` and `agent_run_completed` record active and maximum agent-run counts, and
+  how long a run waited (`waitedMs`);
+- `agent_execution_capacity_reached` records a run refused because no place freed up;
+- `host_memory_low` and `host_memory_recovered` record when new work is held back to keep memory free.
 
 These are guardrails, not a capacity claim. Hold the VPS size and workload constant, change one
 profile at a time, and use the resulting host metrics and events to find a safe operating point.

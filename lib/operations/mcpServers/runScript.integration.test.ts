@@ -5,7 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CageSlots } from "@/lib/infra/docker/cage";
+import { Slots } from "@/lib/infra/slots";
 import { DockerClient } from "@/lib/infra/docker/dockerClient";
 import { driveCageSeccompPath } from "@/lib/infra/docker/driveCageSeccomp";
 import { McpServerSandbox } from "@/lib/infra/docker/mcpServerSandbox";
@@ -51,10 +51,10 @@ const options = { image: IMAGE, volume: () => VOLUME, seccompProfile: driveCageS
 const deps = {
   terminal: new McpTerminalSandbox(new DockerClient(), {
     ...options,
-    slots: new CageSlots(4),
+    slots: new Slots(4),
     hasDiskRoom: async () => true,
   }),
-  servers: new McpServerSandbox(new DockerClient(), { ...options, slots: new CageSlots(4), connect: async () => null }),
+  servers: new McpServerSandbox(new DockerClient(), { ...options, slots: new Slots(4), connect: async () => null }),
 };
 
 const object = (properties: object) => ({ type: "object", properties, required: Object.keys(properties) });

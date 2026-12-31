@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync } from "child_process";
 import { DockerClient } from "./dockerClient";
-import { CageSlots } from "./cage";
+import { Slots } from "../slots";
 import { DriveSandbox, type DriveCageRunOptions } from "./driveSandbox";
 import { driveCageSeccompPath } from "./driveCageSeccomp";
 
@@ -29,7 +29,7 @@ function onVolume(snippet: string): string {
 const sandbox = new DriveSandbox(new DockerClient(), {
   image: IMAGE,
   volume: () => VOLUME,
-  slots: new CageSlots(4),
+  slots: new Slots(4),
   hasDiskRoom: async () => true,
   seccompProfile: driveCageSeccompPath,
 });

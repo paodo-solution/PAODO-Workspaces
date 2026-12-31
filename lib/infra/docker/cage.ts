@@ -1,5 +1,5 @@
-// What every throwaway container for untrusted code shares: its isolation flags, the ceiling on how many run at
-// once, and its removal. drive_terminal's cage is driveSandbox.ts, an MCP server's is mcpServerSandbox.ts.
+// What every throwaway container for untrusted code shares: its isolation flags and its removal.
+// drive_terminal's cage is driveSandbox.ts, an MCP server's is mcpServerSandbox.ts.
 import type { ChildProcess } from "child_process";
 import { CAGE_REMOVE_TIMEOUT_MS } from "../limits";
 import { watchDiskRoom } from "../storage/diskSpace";
@@ -108,52 +108,6 @@ export function cageArgs(spec: CageSpec): string[] {
     String(spec.timeoutS),
     ...spec.command,
   ];
-}
-
-// Cages running at once across the app. Waiters are served in arrival order; one that gives up (wait
-// over, or its call aborted) leaves the queue so a release never wakes a caller that is gone.
-export class CageSlots {
-  private active = 0;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(private readonly max: number) {}
-
-  acquire(waitMs: number, signal?: AbortSignal): Promise<boolean> {
-    if (signal?.aborted) return Promise.resolve(false);
-    if (this.active < this.max) {
-      this.active += 1;
-      return Promise.resolve(true);
-    }
-    return new Promise((resolve) => {
-      const cleanup = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", giveUp);
-        const index = this.waiters.indexOf(grant);
-        if (index >= 0) this.waiters.splice(index, 1);
-      };
-      const grant = () => {
-        cleanup();
-        this.active += 1;
-        resolve(true);
-      };
-      const giveUp = () => {
-        cleanup();
-        resolve(false);
-      };
-      const timer = setTimeout(giveUp, waitMs);
-      signal?.addEventListener("abort", giveUp, { once: true });
-      this.waiters.push(grant);
-    });
-  }
-
-  release(): void {
-    this.active -= 1;
-    this.waiters.shift()?.();
-  }
-
-  get inUse(): number {
-    return this.active;
-  }
 }
 
 /** Keeps the first `limit` bytes of a stream and counts the rest, so the heap never tracks the output's size. */

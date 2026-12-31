@@ -103,7 +103,7 @@ describe("executeSkill — pre-run rejections (callee must never run)", () => {
 
   it("returns a capacity error to the calling agent and persists the refused callee session", async () => {
     const runner = fakeRunner([GOOD_OUTPUT]);
-    const capacity = new ExecutionCapacity(1);
+    const capacity = new ExecutionCapacity(1, 0);
     const occupied = capacity.tryAcquire();
     const messages: BaseMessage[] = [];
     const persistFn = vi.fn();
@@ -126,6 +126,28 @@ describe("executeSkill — pre-run rejections (callee must never run)", () => {
     expect(runner.inputs).toEqual([]);
     expect(persistFn).toHaveBeenCalledWith(CALLEE.id, FAKE_CONV_ID);
     expect(messages.at(-1)?.content).toContain("Execution capacity reached");
+    occupied!.release();
+  });
+
+  it("cancels a call stopped while it waits for a place, without running the callee", async () => {
+    const runner = fakeRunner([GOOD_OUTPUT]);
+    const capacity = new ExecutionCapacity(1);
+    const occupied = capacity.tryAcquire();
+    const messages: BaseMessage[] = [];
+    const caller = new AbortController();
+    setTimeout(() => caller.abort(), 10);
+
+    const res = await executeSkill(
+      CALLEE.id,
+      CALLER.id,
+      "check-stock",
+      { sku: "A1" },
+      opts(runner, { capacity, getMessagesFn: () => messages, signal: caller.signal }),
+    );
+
+    expect(res).toMatchObject({ state: "failed", code: "CANCELLED", conversationId: FAKE_CONV_ID });
+    expect(runner.inputs).toEqual([]);
+    expect(String(messages.at(-1)?.content)).toContain("# Skill call");
     occupied!.release();
   });
 

@@ -1,10 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { messagesToTranscript } from "./messageSerialization";
 import type { AgentEvent, RunAgentOptions } from "./runner";
 import * as broker from "./runBroker";
 import { ExecutionCapacity, ExecutionCapacityReachedError } from "./executionCapacity";
 import { subscribe as onAppEvent, type AppEvent } from "../infra/realtime/eventHub";
+import { PLACE_WAIT_MS } from "../infra/limits";
 import { addConnection, removeConnection } from "../infra/realtime/wsHub";
 import type { WebSocket } from "ws";
 
@@ -41,6 +42,8 @@ function params(
 }
 
 describe("runBroker", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("pins the provider cache scope to the persisted conversation", async () => {
     let received: RunAgentOptions | undefined;
     const run = async function* (_m: unknown, _u: unknown, _d: unknown, _id: unknown, options: RunAgentOptions) {
@@ -204,8 +207,8 @@ describe("runBroker", () => {
     expect(broker.isRunning("nope", "nope")).toBe(false);
   });
 
-  it("rejects the next top-level run at capacity and releases the slot when a run ends", async () => {
-    const capacity = new ExecutionCapacity(1);
+  it("refuses the next run at once when too many already wait, and releases the slot when a run ends", async () => {
+    const capacity = new ExecutionCapacity(1, 0);
     const gate = deferred();
     const run = async function* () {
       await gate.promise;
@@ -224,6 +227,88 @@ describe("runBroker", () => {
     await tick();
     expect(broker.startRun(rejected)).toEqual({ alreadyRunning: false });
     await tick();
+  });
+
+  describe("waiting for a place", () => {
+    const instant = async function* () {
+      yield { type: "done" } as AgentEvent;
+    } as unknown as typeof import("./runner").runAgent;
+    const replayOf = (p: broker.StartRunParams) => broker.subscribe(p.workspaceId, p.conversationId, () => {})!.replay;
+
+    it("starts the 11th run once a place frees up, in arrival order", async () => {
+      const capacity = new ExecutionCapacity(10);
+      const held = Array.from({ length: 10 }, () => capacity.tryAcquire()!);
+      const started: string[] = [];
+      const runs = ["11th", "12th"].map((name) => {
+        const run = async function* () {
+          started.push(name);
+          yield { type: "done" } as AgentEvent;
+        } as unknown as typeof import("./runner").runAgent;
+        return params(run, { capacity });
+      });
+      for (const p of runs) expect(broker.startRun(p)).toEqual({ alreadyRunning: false });
+      await tick();
+      expect(started).toEqual([]);
+      expect(broker.isRunning(runs[0].workspaceId, runs[0].conversationId)).toBe(true);
+      expect(replayOf(runs[0])).toEqual([{ type: "queued", waiting: true }]);
+
+      held[0].release();
+      await tick();
+      await tick();
+      expect(started).toEqual(["11th", "12th"]);
+      expect(replayOf(runs[0])).toEqual([
+        { type: "queued", waiting: true },
+        { type: "queued", waiting: false },
+        { type: "done" },
+      ]);
+      expect(capacity.snapshot().active).toBe(9);
+    });
+
+    it("does not count the wait against the workspace's time limit", async () => {
+      vi.useFakeTimers();
+      const capacity = new ExecutionCapacity(1);
+      const held = capacity.tryAcquire()!;
+      let aborted: boolean | undefined;
+      const run = async function* (_m: unknown, _u: unknown, _d: unknown, _id: unknown, options: RunAgentOptions) {
+        aborted = options.signal!.aborted;
+        yield { type: "done" } as AgentEvent;
+      } as unknown as typeof import("./runner").runAgent;
+      broker.startRun(params(run, { capacity, maxRunMinutes: 1 }));
+      await vi.advanceTimersByTimeAsync(90_000);
+      held.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(aborted).toBe(false);
+    });
+
+    it("refuses after the wait, keeping the prompt and the reason in the conversation", async () => {
+      vi.useFakeTimers();
+      const capacity = new ExecutionCapacity(1);
+      const held = capacity.tryAcquire()!;
+      const p = params(instant, { capacity });
+      broker.startRun(p);
+      await vi.advanceTimersByTimeAsync(PLACE_WAIT_MS);
+      expect(replayOf(p).slice(1)).toEqual([
+        { type: "error", code: "CAPACITY_REACHED", message: expect.stringContaining("1/1 agent runs are active") },
+        { type: "done" },
+      ]);
+      expect(messagesToTranscript(p.messages).map((m) => m.role)).toEqual(["user", "error"]);
+      expect(p.onPersist).toHaveBeenCalled();
+      expect(capacity.snapshot().active).toBe(1);
+      held.release();
+    });
+
+    it("leaves the queue on Stop", async () => {
+      const capacity = new ExecutionCapacity(1);
+      const held = capacity.tryAcquire()!;
+      const p = params(instant, { capacity });
+      broker.startRun(p);
+      expect(broker.stop(p.workspaceId, p.conversationId)).toBe(true);
+      await tick();
+      expect(replayOf(p).slice(1)).toMatchObject([{ type: "error", code: "CANCELLED" }, { type: "done" }]);
+      expect(messagesToTranscript(p.messages).map((m) => m.role)).toEqual(["user", "error"]);
+      held.release();
+      expect(capacity.snapshot().active).toBe(0);
+    });
   });
 
   it("publishes run_started and run_ended, and lists the run across workspaces while it runs", async () => {
@@ -283,8 +368,8 @@ describe("runBroker", () => {
   });
 
   describe("startExternalRun", () => {
-    it("buffers + fans out producer-published events, and marks the conversation running", () => {
-      const ext = broker.startExternalRun("ws-ext", "conv-ext", "hello");
+    it("buffers + fans out producer-published events, and marks the conversation running", async () => {
+      const ext = await broker.startExternalRun("ws-ext", "conv-ext", "hello");
       expect(ext).not.toBeNull();
       expect(broker.isRunning("ws-ext", "conv-ext")).toBe(true);
       expect(broker.runningConversationIds("ws-ext")).toContain("conv-ext");
@@ -306,10 +391,10 @@ describe("runBroker", () => {
       expect(broker.isRunning("ws-ext", "conv-ext")).toBe(false);
     });
 
-    it("publishes run_started on start and run_ended once, however often finish() is called", () => {
+    it("publishes run_started on start and run_ended once, however often finish() is called", async () => {
       const events: AppEvent[] = [];
       const off = onAppEvent((e) => events.push(e));
-      const ext = broker.startExternalRun("ws-ext-ev", "conv-ext-ev", "x");
+      const ext = await broker.startExternalRun("ws-ext-ev", "conv-ext-ev", "x");
       ext!.finish();
       ext!.finish();
       off();
@@ -320,7 +405,7 @@ describe("runBroker", () => {
       ]);
     });
 
-    it("starts and frees its session when telling an app tab about the start throws", () => {
+    it("starts and frees its session when telling an app tab about the start throws", async () => {
       const broken = {
         readyState: 1,
         bufferedAmount: 0,
@@ -329,7 +414,7 @@ describe("runBroker", () => {
         }),
       } as unknown as WebSocket;
       addConnection("ws-ext-broken", broken);
-      const ext = broker.startExternalRun("ws-ext-broken", "conv-ext-broken", "x");
+      const ext = await broker.startExternalRun("ws-ext-broken", "conv-ext-broken", "x");
       removeConnection("ws-ext-broken", broken);
 
       expect(ext).not.toBeNull();
@@ -337,15 +422,15 @@ describe("runBroker", () => {
       expect(broker.isRunning("ws-ext-broken", "conv-ext-broken")).toBe(false);
     });
 
-    it("rejects a second external run for a conversation already running", () => {
-      const first = broker.startExternalRun("ws-ext2", "conv-ext2", "x");
+    it("rejects a second external run for a conversation already running", async () => {
+      const first = await broker.startExternalRun("ws-ext2", "conv-ext2", "x");
       expect(first).not.toBeNull();
-      expect(broker.startExternalRun("ws-ext2", "conv-ext2", "x")).toBeNull();
+      expect(await broker.startExternalRun("ws-ext2", "conv-ext2", "x")).toBeNull();
       first!.finish();
     });
 
-    it("exposes a signal that stop() aborts, so a Stop on the callee's own tab halts its runner", () => {
-      const ext = broker.startExternalRun("ws-ext3", "conv-ext3", "x");
+    it("exposes a signal that stop() aborts, so a Stop on the callee's own tab halts its runner", async () => {
+      const ext = await broker.startExternalRun("ws-ext3", "conv-ext3", "x");
       expect(ext).not.toBeNull();
       expect(ext!.signal.aborted).toBe(false);
 
@@ -354,17 +439,57 @@ describe("runBroker", () => {
       ext!.finish();
     });
 
-    it("returns a capacity error to an external agent caller and recovers after finish", () => {
-      const capacity = new ExecutionCapacity(1);
-      const first = broker.startExternalRun("ws-cap", "conv-cap-1", "x", { capacity });
+    it("refuses at once when too many runs already wait, and recovers after finish", async () => {
+      const capacity = new ExecutionCapacity(1, 0);
+      const first = await broker.startExternalRun("ws-cap", "conv-cap-1", "x", { capacity });
 
-      expect(() => broker.startExternalRun("ws-cap", "conv-cap-2", "x", { capacity })).toThrow(
+      await expect(broker.startExternalRun("ws-cap", "conv-cap-2", "x", { capacity })).rejects.toThrow(
         ExecutionCapacityReachedError,
       );
       first!.finish();
-      const next = broker.startExternalRun("ws-cap", "conv-cap-2", "x", { capacity });
+      const next = await broker.startExternalRun("ws-cap", "conv-cap-2", "x", { capacity });
       expect(next).not.toBeNull();
       next!.finish();
+    });
+
+    it("waits for a place, visible as running meanwhile", async () => {
+      const capacity = new ExecutionCapacity(1);
+      const first = await broker.startExternalRun("ws-wait", "conv-wait-1", "x", { capacity });
+      const waiting = broker.startExternalRun("ws-wait", "conv-wait-2", "x", { capacity });
+      expect(broker.isRunning("ws-wait", "conv-wait-2")).toBe(true);
+      first!.finish();
+      const second = await waiting;
+      expect(broker.subscribe("ws-wait", "conv-wait-2", () => {})!.replay).toEqual([
+        { type: "queued", waiting: true },
+        { type: "queued", waiting: false },
+      ]);
+      second!.finish();
+      expect(capacity.snapshot().active).toBe(0);
+    });
+
+    it("throws and closes the session when no place frees up in time", async () => {
+      vi.useFakeTimers();
+      const capacity = new ExecutionCapacity(1);
+      const held = capacity.tryAcquire();
+      const refused = expect(broker.startExternalRun("ws-late", "conv-late", "x", { capacity })).rejects.toThrow(
+        ExecutionCapacityReachedError,
+      );
+      await vi.advanceTimersByTimeAsync(PLACE_WAIT_MS);
+      await refused;
+      expect(broker.isRunning("ws-late", "conv-late")).toBe(false);
+      held!.release();
+    });
+
+    it("stops waiting when the caller is stopped, without taking a place", async () => {
+      const capacity = new ExecutionCapacity(1);
+      const held = capacity.tryAcquire();
+      const caller = new AbortController();
+      const waiting = broker.startExternalRun("ws-stop", "conv-stop", "x", { capacity, callerSignal: caller.signal });
+      caller.abort();
+      (await waiting)!.finish("cancelled");
+      expect(broker.isRunning("ws-stop", "conv-stop")).toBe(false);
+      expect(capacity.snapshot().active).toBe(1);
+      held!.release();
     });
   });
 });

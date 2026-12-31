@@ -27,7 +27,7 @@ describe("formatMcpTerminalResult", () => {
     [result("timed_out", 124, "partial"), /after 300s.*part of their work\.\npartial/],
     [result("failed"), /ended before the script did/],
     [result("disk_full"), /disk full/],
-    [result("busy"), /busy for 30s/],
+    [result("busy"), /no place freed up in 2 minutes/],
     [result("not_started"), /could not start/],
     [result("script_too_long"), /did not run.*\/workspace/],
   ])("leads with why a script failed %#", (failed, expected) => {

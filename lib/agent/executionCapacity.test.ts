@@ -30,4 +30,20 @@ describe("execution capacity", () => {
     expect(capacity.snapshot().active).toBe(1);
     expect(capacity.tryAcquire()).not.toBeNull();
   });
+
+  it("says the queue is full only once the allowed number wait", async () => {
+    const capacity = new ExecutionCapacity(1, 1);
+    const first = capacity.tryAcquire();
+    expect(capacity.queueFull()).toBe(false);
+    const waiting = capacity.acquire();
+    expect(capacity.queueFull()).toBe(true);
+    first!.release();
+    expect(await waiting).not.toBeNull();
+    expect(capacity.queueFull()).toBe(false);
+  });
+
+  it("names the low memory when places are left", () => {
+    const message = executionCapacityMessage({ active: 3, limit: 10, available: 7, atCapacity: false });
+    expect(message).toContain("3/10 agent runs are active and the server is low on memory");
+  });
 });

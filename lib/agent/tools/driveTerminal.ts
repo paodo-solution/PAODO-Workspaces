@@ -26,7 +26,7 @@ import type {
 import { RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import {
   DRIVE_TERMINAL_MEMORY,
-  DRIVE_TERMINAL_SLOT_WAIT_MS,
+  PLACE_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
   DRIVE_TERMINAL_TMP_SIZE,
   formatOutputBytes,
@@ -94,7 +94,7 @@ export function formatDriveTerminalResult(result: DriveCageResult, call: DriveTe
   const { outcome } = result;
   switch (outcome) {
     case "busy":
-      return `Error: every drive sandbox stayed busy for ${DRIVE_TERMINAL_SLOT_WAIT_MS / 1000}s. Try again in a moment.`;
+      return `Error: PAODO is running as many scripts as it can, and no place freed up in ${PLACE_WAIT_MS / 60_000} minutes. Nothing ran. Try again later.`;
     case "aborted":
       return [STOPPED, ...receiptLines(receipt, driveName, true)].join("\n");
     case "not_started":

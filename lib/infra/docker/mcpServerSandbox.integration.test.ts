@@ -2,7 +2,7 @@
 // throwaway volume.
 import { execFileSync } from "child_process";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CageSlots } from "./cage";
+import { Slots } from "../slots";
 import { DockerClient } from "./dockerClient";
 import { driveCageSeccompPath } from "./driveCageSeccomp";
 import { McpServerSandbox } from "./mcpServerSandbox";
@@ -51,7 +51,7 @@ const cages = () =>
 const sandbox = new McpServerSandbox(new DockerClient(), {
   image: IMAGE,
   volume: () => VOLUME,
-  slots: new CageSlots(4),
+  slots: new Slots(4),
   seccompProfile: driveCageSeccompPath,
   connect: async () => null,
 });
@@ -197,7 +197,7 @@ for p,c in json.load(sys.stdin).items():
     const two = new McpServerSandbox(new DockerClient(), {
       image: IMAGE,
       volume: () => VOLUME,
-      slots: new CageSlots(2),
+      slots: new Slots(2),
       seccompProfile: driveCageSeccompPath,
       connect: async () => null,
     });
@@ -269,7 +269,7 @@ for p,c in json.load(sys.stdin).items():
     const one = new McpServerSandbox(new DockerClient(), {
       image: IMAGE,
       volume: () => VOLUME,
-      slots: new CageSlots(1),
+      slots: new Slots(1),
       seccompProfile: driveCageSeccompPath,
       connect: async () => null,
     });

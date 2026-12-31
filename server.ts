@@ -67,7 +67,7 @@ import {
 } from "./lib/infra/startupChecks";
 import { appDataDb, PAODO_DB_FILE } from "./lib/data/database";
 import { validate as validateCredential, validateDeviceAccess } from "./lib/infra/security/credentialStore";
-import { capacityProfile } from "./lib/infra/capacityProfile";
+import { capacityProfile, retiredCapacitySettings } from "./lib/infra/capacityProfile";
 import { runtimeMode } from "./lib/infra/runtimeMode";
 import { executionCapacity } from "./lib/agent/executionCapacity";
 
@@ -131,6 +131,7 @@ log.info(
     event: "capacity_guardrails_configured",
     outcome: "capacity_profile_loaded",
     maxConcurrentAgentRuns: executionCapacity.snapshot().limit,
+    maxConcurrentScripts: capacityProfile.maxConcurrentScripts,
     appMemoryLimit: capacityProfile.appMemoryLimit,
     appCpus: capacityProfile.appCpus,
     appPidsLimit: capacityProfile.appPidsLimit,
@@ -140,6 +141,14 @@ log.info(
   },
   "capacity guardrails configured",
 );
+
+const retiredSettings = retiredCapacitySettings();
+if (retiredSettings.length > 0) {
+  log.warn(
+    { event: "retired_capacity_settings", outcome: "settings_ignored", retiredSettings },
+    `${retiredSettings.join(", ")} no longer do anything: set MAX_CONCURRENT_SCRIPTS instead`,
+  );
+}
 
 if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   log.fatal(

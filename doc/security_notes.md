@@ -43,21 +43,23 @@ gateway separate. Remaining threats:
 
 **Container limits**
 
-- Memory/CPU caps on the PAODO app container (`APP_MEMORY_LIMIT`, `APP_CPUS`)
+- Memory cap on the PAODO app container (`APP_MEMORY_LIMIT`); on a full CPU it has priority over the other containers (`cpu_shares`), with an optional cap (`APP_CPUS`)
 - Memory/CPU caps per workspace container (`CONTAINER_MEMORY`, `CONTAINER_CPUS`)
 - Process/thread cap per workspace container (`CONTAINER_PIDS_LIMIT`, default 512) — a fork bomb exhausts only its own container, never the host's PIDs
 - `pids_limit` on the app and credential-proxy containers as well
-- MCP server containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 60s per tool call, 1MB per answer; at most `MCP_SERVER_MAX_CONCURRENT` (default 12) at once, a call waiting up to 30s for a free one. A call over its time stops the whole container. Orphans are removed at boot
-- MCP terminal containers (a script that uses MCP servers): 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 5 minutes and 500 calls per script; at most `MCP_TERMINAL_MAX_CONCURRENT` (default 4) at once, counted apart from the servers they call. Refused or killed once under 1GB of disk is free, as `/workspace` is writable. Orphans are removed at boot
-- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp` (a command that fills it is told so, not that the disk is full), 60s per command; a call stopped or overdue kills its `docker run` client at once, so a cage Docker has not started never starts, then removes the cage by name before its slot is freed; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); at most `DRIVE_TERMINAL_MAX_CONCURRENT` (default 16) at once, a call waiting up to 30s for a free one. Orphans left by an app crash are removed at boot
+- MCP server containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 60s per tool call, 1MB per answer; at most three per script allowed at once (24 by default), a call waiting up to 30s for a free one. A call over its time stops the whole container. Orphans are removed at boot
+- MCP terminal containers (a script that uses MCP servers): 256MB, 0.5 CPU, 128 processes, 64MB `/tmp`, 5 minutes and 500 calls per script; at most `MAX_CONCURRENT_SCRIPTS` (default 8) at once, `drive_terminal` included and counted apart from the servers they call, a script waiting up to 2 min for a place. Refused or killed once under 1GB of disk is free, as `/workspace` is writable. Orphans are removed at boot
+- `drive_terminal` containers: 256MB, 0.5 CPU, 128 processes, 64MB `/tmp` (a command that fills it is told so, not that the disk is full), 60s per command; a call stopped or overdue kills its `docker run` client at once, so a cage Docker has not started never starts, then removes the cage by name before its slot is freed; on a writable drive, refused or killed once under 1GB of disk is free, like `execute_command` (`lib/infra/limits.ts`); shares the `MAX_CONCURRENT_SCRIPTS` places and their 2 min wait. Orphans left by an app crash are removed at boot
 - Containers auto-stop after a 2 min idle window once no run is active and no background task is live
 
 **Execution capacity**
 
-- One instance-wide emergency ceiling (`MAX_CONCURRENT_AGENT_RUNS`, default 10) covers chat, API,
+- One instance-wide ceiling (`MAX_CONCURRENT_AGENT_RUNS`, default 10) covers chat, API,
   scheduled, MCP, and nested agent-to-agent runs
-- A run above the ceiling is refused with `CAPACITY_REACHED`; it is not queued and consumes no
-  workspace execution slot
+- A run above the ceiling waits its turn, up to 2 min, then is refused with `CAPACITY_REACHED`. At most 50
+  wait at once, since each holds its conversation in the app's memory; the next is refused immediately
+- Under 1GB of free memory on the server no new run or script starts, except the first of each, so
+  containers cannot push the host into killing processes
 - Structured start, completion, refusal, and applied-limit events make the active load and selected
   guardrail profile visible in the existing Docker log stream
 

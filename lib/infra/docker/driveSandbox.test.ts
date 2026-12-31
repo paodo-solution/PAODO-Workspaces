@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DRIVE_TERMINAL_DISK_POLL_MS,
   DRIVE_TERMINAL_KILL_AFTER_MS,
-  DRIVE_TERMINAL_SLOT_WAIT_MS,
+  PLACE_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
   MAX_INLINE_BYTES,
 } from "../limits";
@@ -16,7 +16,7 @@ vi.mock("child_process", async (importOriginal) => ({
   spawn,
 }));
 
-import { CageSlots } from "./cage";
+import { Slots } from "../slots";
 import { DriveSandbox, classifyCageExit, driveCageArgs } from "./driveSandbox";
 import type { IDockerClient } from "./dockerClient";
 
@@ -53,7 +53,7 @@ function sandbox(
   return new DriveSandbox(docker, {
     image: "paodo-workspace",
     volume: () => "paodo_ws_workspaces",
-    slots: new CageSlots(max),
+    slots: new Slots(max),
     hasDiskRoom,
     seccompProfile,
   });
@@ -151,44 +151,6 @@ describe("driveCageArgs", () => {
   });
 });
 
-describe("CageSlots", () => {
-  afterEach(() => vi.useRealTimers());
-
-  it("grants up to the ceiling, then serves waiters in arrival order", async () => {
-    const slots = new CageSlots(1);
-    expect(await slots.acquire(1000)).toBe(true);
-    const order: string[] = [];
-    const a = slots.acquire(1000).then((ok) => order.push(`a:${ok}`));
-    const b = slots.acquire(1000).then((ok) => order.push(`b:${ok}`));
-    slots.release();
-    await a;
-    slots.release();
-    await b;
-    expect(order).toEqual(["a:true", "b:true"]);
-    expect(slots.inUse).toBe(1);
-  });
-
-  it("gives up after the wait, and a release then wakes no one who left", async () => {
-    vi.useFakeTimers();
-    const slots = new CageSlots(1);
-    await slots.acquire(1000);
-    const waiting = slots.acquire(1000);
-    vi.advanceTimersByTime(1000);
-    expect(await waiting).toBe(false);
-    slots.release();
-    expect(slots.inUse).toBe(0);
-  });
-
-  it("gives up at once on an aborted call", async () => {
-    const slots = new CageSlots(1);
-    await slots.acquire(1000);
-    const ctrl = new AbortController();
-    const waiting = slots.acquire(60_000, ctrl.signal);
-    ctrl.abort();
-    expect(await waiting).toBe(false);
-  });
-});
-
 describe("DriveSandbox.run", () => {
   let proc: FakeProc;
   beforeEach(() => {
@@ -260,7 +222,7 @@ describe("DriveSandbox.run", () => {
         }),
     );
     const { docker } = fakeDocker(cmd);
-    const slots = new CageSlots(1);
+    const slots = new Slots(1);
     const box = new DriveSandbox(docker, {
       image: "paodo-workspace",
       volume: () => "paodo_ws_workspaces",
@@ -390,7 +352,7 @@ describe("DriveSandbox.run", () => {
     await started();
     const second = box.run("d1", "ls", { readOnly: true });
     await started();
-    await vi.advanceTimersByTimeAsync(DRIVE_TERMINAL_SLOT_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(PLACE_WAIT_MS);
     expect((await second).outcome).toBe("busy");
     expect(spawn).toHaveBeenCalledTimes(1);
     proc.emit("close", 0);

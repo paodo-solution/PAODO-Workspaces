@@ -14,8 +14,8 @@ import {
   sweepCages,
   volumeMount,
   type CageEnd,
-  type CageSlots,
 } from "./cage";
+import type { Slots } from "../slots";
 import { driveContentSubpath } from "../paths";
 import {
   DRIVE_TERMINAL_CPUS,
@@ -23,7 +23,7 @@ import {
   DRIVE_TERMINAL_KILL_AFTER_MS,
   DRIVE_TERMINAL_MEMORY,
   DRIVE_TERMINAL_PIDS,
-  DRIVE_TERMINAL_SLOT_WAIT_MS,
+  PLACE_WAIT_MS,
   DRIVE_TERMINAL_TERM_GRACE_S,
   DRIVE_TERMINAL_TIMEOUT_S,
   DRIVE_TERMINAL_TMP_SIZE,
@@ -114,7 +114,7 @@ export interface DriveSandboxOptions {
   image: string;
   /** Read per call: the volume accessor throws when unconfigured, which only a test can see. */
   volume: () => string;
-  slots: CageSlots;
+  slots: Slots;
   /** Whether the disk under a drive keeps its free headroom; a cage that can write is refused or killed without it. */
   hasDiskRoom: (driveId: string) => Promise<boolean>;
   /** The seccomp profile's path, read per cage; it throws when the profile cannot be written. */
@@ -156,7 +156,7 @@ export class DriveSandbox implements IDriveSandbox {
       log.warn({ event: "drive_terminal_disk_full", outcome: "command_not_started", driveId }, "low disk space");
       return emptyResult("disk_full");
     }
-    if (!(await this.opts.slots.acquire(DRIVE_TERMINAL_SLOT_WAIT_MS, signal))) {
+    if (!(await this.opts.slots.acquire(PLACE_WAIT_MS, signal))) {
       if (signal?.aborted) return emptyResult("aborted");
       log.warn(
         { event: "drive_terminal_busy", outcome: "command_not_started", driveId, inUse: this.opts.slots.inUse },

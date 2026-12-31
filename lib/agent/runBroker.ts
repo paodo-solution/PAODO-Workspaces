@@ -1,6 +1,6 @@
 // Runs outlive HTTP requests: one detached run per (workspace, conversation), its events buffered and fanned
 // out, so a late subscriber replays then follows live. Only stop() ends a run; history is saved at run end.
-import type { BaseMessage } from "@langchain/core/messages";
+import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { publish as publishAppEvent } from "../infra/realtime/eventHub";
 import { broadcastToWorkspace } from "../infra/realtime/wsHub";
 import { runAgent, type AgentEvent } from "./runner";
@@ -12,9 +12,10 @@ import type { RunErrorRecord, SessionOrigin, SessionStatus } from "@/lib/usage/t
 import { contentToParagraphs } from "@/lib/transcript/content";
 import * as conversations from "@/lib/conversations/store";
 import { createLogger } from "../infra/logger";
-import { createWorkspaceRunTimeout, USER_STOPPED_CONVERSATION_MESSAGE } from "./runTimeout";
+import { createWorkspaceRunTimeout, USER_STOPPED_CONVERSATION_MESSAGE, type WorkspaceRunTimeout } from "./runTimeout";
 import {
   executionCapacity,
+  executionCapacityMessage,
   ExecutionCapacityReachedError,
   type ExecutionCapacityGate,
   type ExecutionCapacitySnapshot,
@@ -87,8 +88,8 @@ function announceRunStart(workspaceId: string, conversationId: string): void {
   }
 }
 
-// Start a run for a conversation, or report that one is already running. The actual run proceeds
-// in the background regardless of who (if anyone) is subscribed.
+// Start a run for a conversation, or report that one is already running. It proceeds in the background whoever
+// is subscribed, waiting for a place first when PAODO is full; `capacityReached` means too many already wait.
 export function startRun(params: StartRunParams): {
   alreadyRunning: boolean;
   capacityReached?: ExecutionCapacitySnapshot;
@@ -113,20 +114,6 @@ export function startRun(params: StartRunParams): {
   const recordError = params.onRunError ?? ((sid, error) => recordRunError(sid, error));
   const persist = params.onPersist ?? (() => conversations.persist(params.workspaceId, params.conversationId));
 
-  const runTimeout = createWorkspaceRunTimeout(
-    { id: params.workspaceId, name: params.workspaceName, maxRunMinutes: params.maxRunMinutes },
-    [session.abort.signal, params.runOptions?.signal],
-  );
-  const runOptions: RunAgentOptions = {
-    maxIterations: params.maxIterations,
-    store: getStore(),
-    containers: getContainers(),
-    versioning: getVersioning(),
-    ...params.runOptions,
-    // A caller cannot replace the cache scope: it must follow the persisted history being sent.
-    conversationId: params.conversationId,
-    signal: runTimeout.signal,
-  };
   const leading = params.messages[0];
   const systemPrompt = leading?._getType() === "system" ? contentToParagraphs(leading.content) : "";
   startUsageSession({
@@ -139,9 +126,8 @@ export function startRun(params: StartRunParams): {
     systemPrompt,
   });
   const capacity = params.capacity ?? executionCapacity;
-  const executionSlot = capacity.tryAcquire();
-  if (!executionSlot) {
-    runTimeout.dispose();
+  let executionSlot = capacity.tryAcquire();
+  if (!executionSlot && capacity.queueFull()) {
     const snapshot = capacity.snapshot();
     log.warn(
       {
@@ -161,28 +147,12 @@ export function startRun(params: StartRunParams): {
     });
     return { alreadyRunning: false, capacityReached: snapshot };
   }
-  const capacityAtStart = capacity.snapshot();
   sessions.set(k, session);
   announceRunStart(params.workspaceId, params.conversationId);
-  const startedAt = Date.now();
-  log.info(
-    {
-      event: "agent_run_started",
-      outcome: "run_started",
-      sessionId,
-      conversationId: params.conversationId,
-      workspaceId: params.workspaceId,
-      origin,
-      maxIterations: params.maxIterations,
-      maxRunMinutes: params.maxRunMinutes,
-      activeAgentRuns: capacityAtStart.active,
-      maxAgentRuns: capacityAtStart.limit,
-    },
-    "agent run started",
-  );
-  // Keep the container warm for the whole run (paired with noteRunEnd in the finally below), so a
-  // long model turn between tool calls can never let the idle reaper stop it mid-run.
-  getContainers().noteRunStart(params.workspaceId);
+  let startedAt = Date.now();
+  // Set once the run has its place, so the wait does not count against the workspace's time limit.
+  let runTimeout: WorkspaceRunTimeout | null = null;
+  const didTimeout = () => runTimeout?.didTimeout() ?? false;
 
   // Detached: not awaited, not tied to any request. Errors are surfaced as events by runAgent.
   void (async () => {
@@ -233,7 +203,25 @@ export function startRun(params: StartRunParams): {
         },
         "agent run timed out",
       );
-      publish({ type: "error", code: "TIMEOUT", message: runTimeout.error.message });
+      publish({ type: "error", code: "TIMEOUT", message: runTimeout?.error.message ?? "Run timed out." });
+      publish({ type: "done" });
+    };
+    const publishRefusal = () => {
+      const snapshot = capacity.snapshot();
+      log.warn(
+        {
+          event: "agent_execution_capacity_reached",
+          outcome: "run_not_started",
+          workspaceId: params.workspaceId,
+          conversationId: params.conversationId,
+          origin,
+          activeAgentRuns: snapshot.active,
+          maxAgentRuns: snapshot.limit,
+          waitedMs: Date.now() - startedAt,
+        },
+        "agent run refused: no place freed up in time",
+      );
+      publish({ type: "error", code: "CAPACITY_REACHED", message: executionCapacityMessage(snapshot) });
       publish({ type: "done" });
     };
     const publishUserStop = () => {
@@ -265,6 +253,55 @@ export function startRun(params: StartRunParams): {
     };
 
     try {
+      if (!executionSlot) {
+        emit({ type: "queued", waiting: true });
+        executionSlot = await capacity.acquire(session.abort.signal);
+        if (executionSlot) emit({ type: "queued", waiting: false });
+      }
+      if (executionSlot) {
+        const waitedMs = Date.now() - startedAt;
+        startedAt = Date.now();
+        const capacityAtStart = capacity.snapshot();
+        log.info(
+          {
+            event: "agent_run_started",
+            outcome: "run_started",
+            sessionId,
+            conversationId: params.conversationId,
+            workspaceId: params.workspaceId,
+            origin,
+            maxIterations: params.maxIterations,
+            maxRunMinutes: params.maxRunMinutes,
+            activeAgentRuns: capacityAtStart.active,
+            maxAgentRuns: capacityAtStart.limit,
+            waitedMs,
+          },
+          "agent run started",
+        );
+        // Keep the container warm for the whole run (paired with noteRunEnd in the finally below), so a
+        // long model turn between tool calls can never let the idle reaper stop it mid-run.
+        getContainers().noteRunStart(params.workspaceId);
+
+        runTimeout = createWorkspaceRunTimeout(
+          { id: params.workspaceId, name: params.workspaceName, maxRunMinutes: params.maxRunMinutes },
+          [session.abort.signal, params.runOptions?.signal],
+        );
+      } else {
+        // The runner never got the prompt, so the history keeps it here, above the reason it did not run.
+        params.messages.push(new HumanMessage(params.userInput));
+        if (!session.abort.signal.aborted) publishRefusal();
+        return;
+      }
+      const runOptions: RunAgentOptions = {
+        maxIterations: params.maxIterations,
+        store: getStore(),
+        containers: getContainers(),
+        versioning: getVersioning(),
+        ...params.runOptions,
+        // A caller cannot replace the cache scope: it must follow the persisted history being sent.
+        conversationId: params.conversationId,
+        signal: runTimeout.signal,
+      };
       for await (const event of run(
         params.messages,
         params.userInput,
@@ -273,8 +310,8 @@ export function startRun(params: StartRunParams): {
         runOptions,
       )) {
         // Replace provider-specific abort errors with one stable workspace timeout event.
-        if (runTimeout.didTimeout() && event.type === "error") continue;
-        if (runTimeout.didTimeout() && event.type === "done") {
+        if (didTimeout() && event.type === "error") continue;
+        if (didTimeout() && event.type === "done") {
           publishTimeout();
           break;
         }
@@ -289,7 +326,7 @@ export function startRun(params: StartRunParams): {
         if (event.type === "done") break;
       }
     } catch (err) {
-      if (runTimeout.didTimeout()) {
+      if (didTimeout()) {
         terminalStatus = "timeout";
       } else if (session.abort.signal.aborted) {
         terminalStatus = "cancelled";
@@ -309,7 +346,7 @@ export function startRun(params: StartRunParams): {
         );
       }
     } finally {
-      if (runTimeout.didTimeout() && !sentDone) publishTimeout();
+      if (didTimeout() && !sentDone) publishTimeout();
       else if (session.abort.signal.aborted && !sentDone) publishUserStop();
       // A run that returned without `done` and without an error: nothing above claimed it, so it
       // would otherwise be recorded as `incomplete` and shown as nothing at all.
@@ -325,11 +362,13 @@ export function startRun(params: StartRunParams): {
         );
         publishFailure("This run ended without finishing and without reporting why.", "incomplete");
       }
-      runTimeout.dispose();
+      runTimeout?.dispose();
       session.status = "done";
-      executionSlot.release();
-      // Run over: hand the container back to the task-aware idle reaper.
-      getContainers().noteRunEnd(params.workspaceId);
+      if (executionSlot) {
+        executionSlot.release();
+        // Run over: hand the container back to the task-aware idle reaper.
+        getContainers().noteRunEnd(params.workspaceId);
+      }
       const capacityAtEnd = capacity.snapshot();
       try {
         persist();
@@ -387,9 +426,9 @@ export interface ExternalRun {
   signal: AbortSignal;
 }
 
-// Null if a run is already live for the conversation. The caller publishes events and calls finish()
-// after the whole call, correction retries included.
-export function startExternalRun(
+// Null if a run is already live for the conversation; throws when no place frees up. The caller publishes events
+// and calls finish() after the whole call. A stop while waiting returns the run with `signal` aborted.
+export async function startExternalRun(
   workspaceId: string,
   conversationId: string,
   userInput: string,
@@ -399,8 +438,10 @@ export function startExternalRun(
     origin?: SessionOrigin;
     systemPrompt?: string;
     capacity?: ExecutionCapacityGate;
+    /** The caller's own Stop or timeout: it ends the wait for a place. */
+    callerSignal?: AbortSignal;
   } = {},
-): ExternalRun | null {
+): Promise<ExternalRun | null> {
   const k = key(workspaceId, conversationId);
   const existing = sessions.get(k);
   if (existing && existing.status === "running") return null;
@@ -426,8 +467,7 @@ export function startExternalRun(
     systemPrompt: opts.systemPrompt ?? "",
   });
   const capacity = opts.capacity ?? executionCapacity;
-  const executionSlot = capacity.tryAcquire();
-  if (!executionSlot) {
+  const refuse = (): never => {
     const snapshot = capacity.snapshot();
     log.warn(
       {
@@ -439,53 +479,83 @@ export function startExternalRun(
         activeAgentRuns: snapshot.active,
         maxAgentRuns: snapshot.limit,
       },
-      "external agent run rejected at execution capacity",
+      "external agent run refused at execution capacity",
     );
     finishUsageSession(sessionId, "failed", {
       code: "CAPACITY_REACHED",
       message: "The agent execution capacity was reached before this session could start.",
     });
     throw new ExecutionCapacityReachedError(snapshot, { workspaceId, conversationId, origin });
-  }
-  const capacityAtStart = capacity.snapshot();
+  };
+  const emit = (event: AgentEvent) => {
+    session.buffer.push(event);
+    for (const sub of session.subscribers) {
+      try {
+        sub(event);
+      } catch (err) {
+        log.warn({ err }, "subscriber threw");
+      }
+    }
+  };
 
+  let executionSlot = capacity.tryAcquire();
+  if (!executionSlot && capacity.queueFull()) refuse();
   sessions.set(k, session);
   announceRunStart(workspaceId, conversationId);
+  const signal = opts.callerSignal ? AbortSignal.any([session.abort.signal, opts.callerSignal]) : session.abort.signal;
+  const close = () => {
+    session.status = "done";
+    publishAppEvent({ type: "run_ended", workspaceId, conversationId });
+    setTimeout(() => {
+      if (sessions.get(k) === session) sessions.delete(k);
+    }, DONE_LINGER_MS);
+  };
+
+  const queuedAt = Date.now();
+  if (!executionSlot) {
+    emit({ type: "queued", waiting: true });
+    executionSlot = await capacity.acquire(signal);
+    if (executionSlot) emit({ type: "queued", waiting: false });
+    else if (!signal.aborted) {
+      emit({ type: "error", code: "CAPACITY_REACHED", message: executionCapacityMessage(capacity.snapshot()) });
+      emit({ type: "done" });
+      close();
+      refuse();
+    }
+  }
   const startedAt = Date.now();
   let terminalStatus: AgentRunStatus = "success";
-  log.info(
-    {
-      event: "agent_run_started",
-      outcome: "run_started",
-      sessionId,
-      conversationId,
-      workspaceId,
-      origin,
-      activeAgentRuns: capacityAtStart.active,
-      maxAgentRuns: capacityAtStart.limit,
-    },
-    "agent run started",
-  );
-  getContainers().noteRunStart(workspaceId);
+  if (executionSlot) {
+    const capacityAtStart = capacity.snapshot();
+    log.info(
+      {
+        event: "agent_run_started",
+        outcome: "run_started",
+        sessionId,
+        conversationId,
+        workspaceId,
+        origin,
+        activeAgentRuns: capacityAtStart.active,
+        maxAgentRuns: capacityAtStart.limit,
+        waitedMs: startedAt - queuedAt,
+      },
+      "agent run started",
+    );
+    getContainers().noteRunStart(workspaceId);
+  }
 
   return {
     publish: (event) => {
       terminalStatus = statusFromEvent(terminalStatus, event);
-      session.buffer.push(event);
-      for (const sub of session.subscribers) {
-        try {
-          sub(event);
-        } catch (err) {
-          log.warn({ err }, "subscriber threw");
-        }
-      }
+      emit(event);
     },
     finish: (status) => {
       if (session.status === "done") return;
-      session.status = "done";
-      publishAppEvent({ type: "run_ended", workspaceId, conversationId });
-      executionSlot.release();
-      getContainers().noteRunEnd(workspaceId);
+      close();
+      if (executionSlot) {
+        executionSlot.release();
+        getContainers().noteRunEnd(workspaceId);
+      }
       const capacityAtEnd = capacity.snapshot();
       if (status) terminalStatus = status;
       if (!session.buffer.some((event) => event.type === "done") && terminalStatus === "success") {
@@ -507,9 +577,6 @@ export function startExternalRun(
         },
         "agent run completed",
       );
-      setTimeout(() => {
-        if (sessions.get(k) === session) sessions.delete(k);
-      }, DONE_LINGER_MS);
     },
     signal: session.abort.signal,
   };

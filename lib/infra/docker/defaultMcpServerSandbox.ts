@@ -4,7 +4,7 @@ import { capacityProfile } from "../capacityProfile";
 import { globalSingleton } from "../globalSingleton";
 import { accessOf, getMcpServer } from "../../mcpServers/store";
 import { MCP_SERVER_MAX_LIFETIME_S, MCP_SERVER_TERM_GRACE_S } from "../limits";
-import { CageSlots } from "./cage";
+import { Slots } from "../slots";
 import { buildMcpServerEnv } from "./containerCredentials";
 import { CONTAINER_IMAGE, workspacesVolume } from "./containerManager";
 import { DockerClient } from "./dockerClient";
@@ -37,7 +37,7 @@ export const defaultMcpServerSandbox = globalSingleton(
     new McpServerSandbox(new DockerClient(), {
       image: CONTAINER_IMAGE,
       volume: workspacesVolume,
-      slots: new CageSlots(capacityProfile.mcpServerMaxConcurrent),
+      slots: new Slots(capacityProfile.maxConcurrentMcpServers),
       seccompProfile: driveCageSeccompPath,
       connect,
     }),

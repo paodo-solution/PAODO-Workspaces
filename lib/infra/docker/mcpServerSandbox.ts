@@ -19,16 +19,8 @@ import {
   STDERR_SAMPLE_BYTES,
 } from "../limits";
 import { mcpServerContentSubpath } from "../paths";
-import {
-  cageArgs,
-  isDockerRefusal,
-  mountableId,
-  removeCage,
-  StreamHead,
-  sweepCages,
-  volumeMount,
-  type CageSlots,
-} from "./cage";
+import { cageArgs, isDockerRefusal, mountableId, removeCage, StreamHead, sweepCages, volumeMount } from "./cage";
+import type { Slots } from "../slots";
 import { LineReader, messageLine, parseCageMessage } from "./cageMessages";
 import { MCP_TRUST_SETUP } from "./containerCredentials";
 import type { IDockerClient } from "./dockerClient";
@@ -85,7 +77,7 @@ export interface McpServerSandboxOptions {
   image: string;
   /** Read per cage: the volume accessor throws when unconfigured. */
   volume: () => string;
-  slots: CageSlots;
+  slots: Slots;
   seccompProfile: () => string;
   /** The server's way out, or null while its internet access is off. Rejects when it cannot be set up. */
   connect: (serverId: string) => Promise<McpServerEgress | null>;

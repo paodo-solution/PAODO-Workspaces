@@ -241,12 +241,13 @@ ${buildStructuredResponderBlock(skill)}`;
   const { startExternalRun } = await import("../runBroker");
   let liveRun;
   try {
-    liveRun = startExternalRun(callee.id, conv.id, firstInput, {
+    liveRun = await startExternalRun(callee.id, conv.id, firstInput, {
       sessionId,
       workspaceName: callee.name,
       origin: opts.origin ?? "agent",
       systemPrompt: messages[0]?._getType() === "system" ? contentToParagraphs(messages[0].content) : "",
       capacity: opts.capacity,
+      callerSignal: opts.signal,
     });
   } catch (err) {
     if (!(err instanceof ExecutionCapacityReachedError)) throw err;
@@ -279,11 +280,16 @@ ${buildStructuredResponderBlock(skill)}`;
   // persist() so the session survives every exit path — failures most of all.
   try {
     opts.onConversationStart?.(conv.id);
+    // Stopped while waiting for a place: the callee never runs, and its conversation still shows the request.
+    const stoppedBeforeStart = calleeSignal.aborted;
+    if (stoppedBeforeStart) messages.push(new HumanMessage(firstInput));
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       elog.debug({ attempt }, "skill call running callee");
       let turn: { text: string } | CalleeTurnFailure;
       try {
-        turn = await runCalleeTurn(run, messages, input, callee, sessionId, conv.id, opts, calleeSignal, publish);
+        turn = stoppedBeforeStart
+          ? { error: "stopped before it started" }
+          : await runCalleeTurn(run, messages, input, callee, sessionId, conv.id, opts, calleeSignal, publish);
       } catch (err) {
         turn = { error: err instanceof Error ? err.message : String(err) };
       }

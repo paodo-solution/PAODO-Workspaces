@@ -9,7 +9,7 @@ import {
   formatOutputBytes,
   MCP_TERMINAL_MAX_SCRIPT_BYTES,
   MCP_TERMINAL_MEMORY,
-  MCP_TERMINAL_SLOT_WAIT_MS,
+  PLACE_WAIT_MS,
   MCP_TERMINAL_TIMEOUT_S,
 } from "@/lib/infra/limits";
 import { runMcpScript, type McpScriptDeps } from "@/lib/operations/mcpServers/runScript";
@@ -46,7 +46,7 @@ function failureLine({ outcome, code }: TerminalResult): string | undefined {
         "a file being written may be incomplete. Ask the user to free up space."
       );
     case "busy":
-      return `Error: every MCP terminal stayed busy for ${MCP_TERMINAL_SLOT_WAIT_MS / 1000}s. Try again in a moment.`;
+      return `Error: PAODO is running as many scripts as it can, and no place freed up in ${PLACE_WAIT_MS / 60_000} minutes. Nothing ran. Try again later.`;
     case "not_started":
       return "Error: the MCP terminal could not start.";
     case "script_too_long":

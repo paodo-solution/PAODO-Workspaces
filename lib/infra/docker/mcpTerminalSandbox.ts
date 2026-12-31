@@ -14,7 +14,7 @@ import {
   MCP_TERMINAL_MAX_STREAM_BYTES,
   MCP_TERMINAL_MEMORY,
   MCP_TERMINAL_PIDS,
-  MCP_TERMINAL_SLOT_WAIT_MS,
+  PLACE_WAIT_MS,
   MCP_TERMINAL_TERM_GRACE_S,
   MCP_TERMINAL_TIMEOUT_S,
   MCP_TERMINAL_TMP_SIZE,
@@ -29,8 +29,8 @@ import {
   superviseCage,
   sweepCages,
   volumeMount,
-  type CageSlots,
 } from "./cage";
+import type { Slots } from "../slots";
 import { LineReader, messageLine, parseCageMessage } from "./cageMessages";
 import type { IDockerClient } from "./dockerClient";
 import {
@@ -79,7 +79,7 @@ export interface McpTerminalSandboxOptions {
   image: string;
   /** Read per cage: the volume accessor throws when unconfigured. */
   volume: () => string;
-  slots: CageSlots;
+  slots: Slots;
   seccompProfile: () => string;
   /** Whether the disk under a workspace keeps its free headroom. */
   hasDiskRoom: (workspaceId: string) => Promise<boolean>;
@@ -141,7 +141,7 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
       log.warn({ event: "mcp_terminal_disk_full", outcome: "script_not_started", workspaceId }, "low disk space");
       return nothingRan("disk_full");
     }
-    if (!(await slots.acquire(MCP_TERMINAL_SLOT_WAIT_MS, signal))) {
+    if (!(await slots.acquire(PLACE_WAIT_MS, signal))) {
       if (signal?.aborted) return nothingRan("aborted");
       log.warn(
         { event: "mcp_terminal_busy", outcome: "script_not_started", workspaceId, inUse: slots.inUse },

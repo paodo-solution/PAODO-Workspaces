@@ -1,5 +1,8 @@
 import { AppError } from "@/lib/errors/appError";
 import { globalSingleton } from "@/lib/infra/globalSingleton";
+import { hasMemoryRoom } from "@/lib/infra/hostMemory";
+import { MAX_WAITING_AGENT_RUNS, PLACE_WAIT_MS } from "@/lib/infra/limits";
+import { Slots } from "@/lib/infra/slots";
 
 export const DEFAULT_MAX_CONCURRENT_AGENT_RUNS = 10;
 
@@ -16,6 +19,10 @@ export interface ExecutionSlot {
 
 export interface ExecutionCapacityGate {
   tryAcquire(): ExecutionSlot | null;
+  /** Waits for a slot; null once the wait is over or `signal` aborts. */
+  acquire(signal?: AbortSignal): Promise<ExecutionSlot | null>;
+  /** Whether as many runs already wait as may, so the next is refused at once. */
+  queueFull(): boolean;
   snapshot(): ExecutionCapacitySnapshot;
 }
 
@@ -25,45 +32,66 @@ export function parseExecutionCapacity(value: string | undefined): number {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_CONCURRENT_AGENT_RUNS;
 }
 
-/** Process-wide emergency fuse for active agent loops. */
+/** Process-wide ceiling on active agent loops; past it a run waits its turn. */
 export class ExecutionCapacity implements ExecutionCapacityGate {
-  private active = 0;
+  private readonly slots: Slots;
 
-  constructor(readonly limit: number) {
+  constructor(
+    readonly limit: number,
+    private readonly maxWaiting = MAX_WAITING_AGENT_RUNS,
+    hasRoom?: () => boolean,
+  ) {
     if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("execution capacity must be a positive integer");
+    this.slots = new Slots(limit, hasRoom);
   }
 
   tryAcquire(): ExecutionSlot | null {
-    if (this.active >= this.limit) return null;
-    this.active += 1;
+    return this.slots.tryAcquire() ? this.slot() : null;
+  }
+
+  async acquire(signal?: AbortSignal): Promise<ExecutionSlot | null> {
+    return (await this.slots.acquire(PLACE_WAIT_MS, signal)) ? this.slot() : null;
+  }
+
+  queueFull(): boolean {
+    return this.slots.waiting >= this.maxWaiting;
+  }
+
+  private slot(): ExecutionSlot {
     let released = false;
     return {
       release: () => {
         if (released) return;
         released = true;
-        this.active = Math.max(0, this.active - 1);
+        this.slots.release();
       },
     };
   }
 
   snapshot(): ExecutionCapacitySnapshot {
+    const active = this.slots.inUse;
     return {
-      active: this.active,
+      active,
       limit: this.limit,
-      available: Math.max(0, this.limit - this.active),
-      atCapacity: this.active >= this.limit,
+      available: Math.max(0, this.limit - active),
+      atCapacity: active >= this.limit,
     };
   }
 }
 
 export const executionCapacity = globalSingleton(
   "agentExecutionCapacity",
-  () => new ExecutionCapacity(parseExecutionCapacity(process.env.MAX_CONCURRENT_AGENT_RUNS)),
+  () =>
+    new ExecutionCapacity(parseExecutionCapacity(process.env.MAX_CONCURRENT_AGENT_RUNS), undefined, () =>
+      hasMemoryRoom(),
+    ),
 );
 
 export function executionCapacityMessage(snapshot: ExecutionCapacitySnapshot): string {
+  // Refused with places left: the memory reserve is what held it back.
+  const memory = snapshot.atCapacity ? "" : " and the server is low on memory";
   return (
-    `Execution capacity reached: ${snapshot.active}/${snapshot.limit} agent runs are active. ` +
+    `Execution capacity reached: ${snapshot.active}/${snapshot.limit} agent runs are active${memory}. ` +
     "This request was not started. Try again when another run finishes."
   );
 }
