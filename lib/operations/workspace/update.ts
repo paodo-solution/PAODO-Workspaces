@@ -4,18 +4,15 @@ import { getStore } from "@/lib/infra/services";
 import type { ReasoningEffort } from "@/lib/models/llmSelection";
 import { metadataWrites, validateMetadata, type MetadataWriter, type WorkspaceMetadataInput } from "./metadata";
 import { currentModelSelection, publicModelSelection, type WorkspaceLookup } from "./read";
-import type { SecretInput } from "@/lib/operations/secrets";
-import { setChannelEnabled, validateChannelEnabled, type ChannelCredentials } from "./access";
 import {
-  setDomainAllowlist,
-  setInternetAccess,
   validateAllowedDomains,
   validateDomainRestriction,
   validateInternetAccess,
-  type EgressServices,
-  type EgressWriter,
-} from "./egress";
-import { storeWorkspaceSecret, validateSecret, type SecretStore, type ThirdPartySecret } from "./secrets";
+} from "@/lib/operations/egressSettings";
+import { validateSecret, type SecretInput } from "@/lib/operations/secrets";
+import { setChannelEnabled, validateChannelEnabled, type ChannelCredentials } from "./access";
+import { setDomainAllowlist, setInternetAccess, type EgressServices, type EgressWriter } from "./egress";
+import { storeWorkspaceSecret, type SecretStore, type ThirdPartySecret } from "./secrets";
 import { WorkspaceUpdateFailure } from "./errors";
 import { egressWarning } from "@/lib/workspace/domain";
 

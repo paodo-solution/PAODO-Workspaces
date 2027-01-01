@@ -101,6 +101,14 @@ describe("secrets", () => {
     expect(access.deleteMcpServerSecret(id, "NONE")).toBe(false);
   });
 
+  it("name no workspace when a reserved name is refused", async () => {
+    const res = await secrets.POST(send("POST", { ...SECRET, name: "HTTP_PROXY" }), at());
+    expect(await res.json()).toMatchObject({
+      code: "WORKSPACE_UPDATE_INVALID",
+      error: "HTTP_PROXY is reserved by PAODO — choose another name",
+    });
+  });
+
   it("go with the server, and so does its policy", async () => {
     const { listSecretMeta } = await import("@/lib/infra/security/workspaceSecretStore");
     access.storeMcpServerSecret(id, SECRET);

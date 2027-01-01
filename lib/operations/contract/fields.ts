@@ -11,7 +11,7 @@ import { MAX_DRIVE_DESCRIPTION_LENGTH } from "@/lib/drives/limits";
 import { UPDATABLE_FIELDS as DRIVE_UPDATABLE_FIELDS } from "@/lib/operations/drives/manage";
 import { SCHEDULE_FIELDS } from "@/lib/operations/schedules/schedule";
 import { WORKSPACE_UPDATABLE_FIELDS } from "@/lib/operations/workspace/update";
-import { MAX_ALLOWED_DOMAINS } from "@/lib/operations/workspace/egress";
+import { MAX_ALLOWED_DOMAINS } from "@/lib/operations/egressSettings";
 import { INTERVAL_UNITS, MAX_INTERVAL_VALUE, MAX_PROMPT_LENGTH, MIN_INTERVAL_VALUE } from "@/lib/schedules/types";
 import {
   MAX_MAX_ITERATIONS,

@@ -20,9 +20,8 @@ import {
   validateAllowedDomains,
   validateDomainRestriction,
   validateInternetAccess,
-} from "@/lib/operations/workspace/egress";
-import { listSecrets, storeSecret, type ThirdPartySecret } from "@/lib/operations/secrets";
-import { validateSecret } from "@/lib/operations/workspace/secrets";
+} from "@/lib/operations/egressSettings";
+import { listSecrets, storeSecret, validateSecret, type ThirdPartySecret } from "@/lib/operations/secrets";
 
 const log = createLogger("mcpServerAccess");
 

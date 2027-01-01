@@ -4,9 +4,8 @@ import type { IWorkspaceStore } from "@/lib/infra/interfaces";
 import { getContainers } from "@/lib/infra/services";
 import { setInternetAccessPolicy } from "@/lib/infra/proxy/internetAccessPolicy";
 import { createLogger } from "@/lib/infra/logger";
-import { isValidDomain, normalizeDomain } from "@/lib/workspace/domain";
 import type { DomainAllowlist } from "@/lib/workspace/types";
-import { WorkspaceUpdateError, WorkspaceUpdateFailure } from "./errors";
+import { WorkspaceUpdateFailure } from "./errors";
 
 export type EgressWriter = Pick<IWorkspaceStore, "setWorkspaceInternetAccess" | "setWorkspaceDomainAllowlist">;
 
@@ -27,37 +26,6 @@ function defaultEgressServices(): EgressServices {
     setPolicy: setInternetAccessPolicy,
     applyToContainer: (id, enabled) => getContainers().applyInternetAccess(id, enabled),
   };
-}
-
-export function validateInternetAccess(value: unknown): boolean {
-  if (typeof value !== "boolean") throw new WorkspaceUpdateError("internetAccess must be true or false");
-  return value;
-}
-
-export const MAX_ALLOWED_DOMAINS = 100;
-
-export function validateDomainRestriction(value: unknown): boolean {
-  if (typeof value !== "boolean") throw new WorkspaceUpdateError("domainRestriction must be true or false");
-  return value;
-}
-
-/** Normalized and deduplicated, in the caller's order; the whole list is refused if one entry is. */
-export function validateAllowedDomains(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new WorkspaceUpdateError("allowedDomains must be a list of domains");
-  if (value.length > MAX_ALLOWED_DOMAINS) {
-    throw new WorkspaceUpdateError(`allowedDomains takes at most ${MAX_ALLOWED_DOMAINS} domains`);
-  }
-  const domains: string[] = [];
-  for (const raw of value) {
-    if (typeof raw !== "string" || !isValidDomain(raw)) {
-      throw new WorkspaceUpdateError(
-        `allowedDomains: ${JSON.stringify(raw)} is not a public hostname like api.vercel.com (no wildcard or IP)`,
-      );
-    }
-    const domain = normalizeDomain(raw);
-    if (!domains.includes(domain)) domains.push(domain);
-  }
-  return domains;
 }
 
 // Registry, proxy policy and network are one boundary: if the proxy or the network rebuild fails, all

@@ -1,9 +1,14 @@
 // Third-party secrets the credential proxy injects, for whoever holds them: a workspace, or an MCP server under its
 // proxy principal. A secret is inert without egress or with every host off the allowlist (`blockedBy`).
-import { deleteSecret, listSecretMeta, setSecret } from "@/lib/infra/security/workspaceSecretStore";
-import { blockedHosts } from "@/lib/workspace/domain";
+import { AppError } from "@/lib/errors/appError";
+import {
+  deleteSecret,
+  listSecretMeta,
+  RESERVED_SECRET_NAMES,
+  setSecret,
+} from "@/lib/infra/security/workspaceSecretStore";
+import { blockedHosts, isValidDomain } from "@/lib/workspace/domain";
 import type { EgressPolicy } from "@/lib/workspace/egressBlock";
-import { WorkspaceUpdateFailure } from "./workspace/errors";
 
 type SecretBlocker = "internetAccess" | "domainAllowlist";
 
@@ -25,6 +30,37 @@ export interface SecretInput {
   domains: string[];
 }
 
+const SECRET_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+const invalid = (message: string) => new AppError("WORKSPACE_UPDATE_INVALID", message);
+
+// Pure; hosts compared normalized. Takes `unknown` since the object comes straight off the wire, and
+// every rejection is a named 400, never a TypeError 500.
+export function validateSecret(input: unknown): SecretInput {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw invalid("secret must be an object with name, value and domains");
+  }
+  const { name, value, domains } = input as Partial<Record<keyof SecretInput, unknown>>;
+
+  // Type checked first, so a missing and a wrong-typed field get the same message naming the accepted form.
+  if (typeof name !== "string" || !SECRET_NAME_RE.test(name)) {
+    throw invalid("name must be uppercase letters, digits, and underscores (e.g. OPENAI_KEY)");
+  }
+  if (RESERVED_SECRET_NAMES.has(name)) {
+    throw invalid(`${name} is reserved by PAODO — choose another name`);
+  }
+  if (typeof value !== "string" || !value.trim()) throw invalid("value required");
+  if (!Array.isArray(domains) || domains.length === 0) {
+    throw invalid("add at least one allowed domain");
+  }
+  for (const raw of domains) {
+    if (typeof raw !== "string" || !isValidDomain(raw)) {
+      throw invalid("each allowed domain must be a hostname the key is sent to (e.g. api.openai.com)");
+    }
+  }
+  return { name, value, domains };
+}
+
 /** The raw per-secret metadata the store hands back, before this module derives `blockedBy` from it. */
 type SecretMeta = ReturnType<typeof listSecretMeta>[number];
 
@@ -43,7 +79,7 @@ export function defaultSecretStore(): SecretStore & SecretDeleter {
     save: (principal, name, value, domains) => {
       setSecret(principal, name, value, domains);
       const saved = listSecretMeta(principal).find((item) => item.name === name);
-      if (!saved) throw new WorkspaceUpdateFailure("failed to store third-party secret");
+      if (!saved) throw new AppError("WORKSPACE_UPDATE_FAILED", "failed to store third-party secret");
       return saved;
     },
     delete: deleteSecret,
