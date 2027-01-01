@@ -159,6 +159,26 @@ describe("platform access policy", () => {
     expect(isPlatformRouteAllowed("PATCH", "/api/drives/drive-1/files/content")).toBe(false);
   });
 
+  it("grants an MCP server's fields and files what it grants a drive's", () => {
+    for (const suffix of ["", "/files", "/files/content", "/files/transfer", "/files/upload", "/files/download"]) {
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+        expect(isPlatformRouteAllowed(method, `/api/mcp-servers/mcp-1${suffix}`)).toBe(
+          isPlatformRouteAllowed(method, `/api/drives/drive-1${suffix}`),
+        );
+      }
+    }
+    expect(isPlatformRouteAllowed("GET", "/api/mcp-servers")).toBe(true);
+    expect(isPlatformRouteAllowed("POST", "/api/mcp-servers")).toBe(true);
+  });
+
+  // An agent writing a server's code uses the CLI, so it must never read or set the secrets that code will use.
+  it("denies an MCP server's secrets entirely", () => {
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+      expect(isPlatformRouteAllowed(method, "/api/mcp-servers/mcp-1/env-vars")).toBe(false);
+      expect(isPlatformRouteAllowed(method, "/api/mcp-servers/mcp-1/env-vars/API_KEY")).toBe(false);
+    }
+  });
+
   it("grants reading both connection graphs", () => {
     expect(isPlatformRouteAllowed("GET", "/api/drive-connections")).toBe(true);
     expect(isPlatformRouteAllowed("GET", "/api/workspace-graph")).toBe(true);

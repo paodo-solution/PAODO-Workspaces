@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLATFORM_CONTRACT_VERSION } from "@/lib/infra/security/platformAccessPolicy";
 import { UPDATABLE_FIELDS as DRIVE_UPDATABLE_FIELDS } from "@/lib/operations/drives/manage";
+import { UPDATABLE_FIELDS as MCP_SERVER_UPDATABLE_FIELDS } from "@/lib/operations/mcpServers/manage";
 import { SCHEDULE_FIELDS } from "@/lib/operations/schedules/schedule";
 import { WORKSPACE_UPDATABLE_FIELDS } from "@/lib/operations/workspace/update";
 import { GET } from "./route";
@@ -12,6 +13,7 @@ describe("GET /api/contract", () => {
     expect(Object.keys(fields.workspace).sort()).toEqual([...WORKSPACE_UPDATABLE_FIELDS].sort());
     expect(Object.keys(fields.schedule).sort()).toEqual([...SCHEDULE_FIELDS].sort());
     expect(Object.keys(fields.drive).sort()).toEqual([...DRIVE_UPDATABLE_FIELDS].sort());
+    expect(Object.keys(fields.mcpServer).sort()).toEqual([...MCP_SERVER_UPDATABLE_FIELDS].sort());
   });
 
   // A client encodes by `type` alone, so a bound quoted from the validator's own constant is the proof

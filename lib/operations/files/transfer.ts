@@ -61,8 +61,8 @@ export interface TransferPreview {
   copyTo(dir: string): Promise<void>;
 }
 
-/** Refuses a transfer by throwing. */
-export type TransferCheck = (after: TransferPreview) => Promise<void>;
+/** Refuses a transfer by throwing. `folder` is where a folder lands, "" for the root, and absent for one file. */
+export type TransferCheck = (after: TransferPreview, folder?: string) => Promise<void>;
 
 export class TransferApplyError extends Error {
   constructor(
@@ -378,6 +378,26 @@ async function existingType(rootDir: string, relPath: string): Promise<ExistingT
   }
 }
 
+/** The tree as deleting one entry would leave it. Throws when there is no such entry. */
+export async function previewRemoval(rootDir: string, removed: string): Promise<TransferPreview> {
+  await fileSystemCall(removed, () => statEntry(rootDir, removed));
+  const root = await fs.realpath(rootDir);
+  const isRemoved = (relPath: string) => relPath === removed || relPath.startsWith(`${removed}/`);
+  return {
+    read: async (relPath) => {
+      if (isRemoved(relPath)) return null;
+      if ((await fileSystemCall(relPath, () => existingType(rootDir, relPath), "read")) !== "file") return null;
+      return fileSystemCall(relPath, () => readFile(rootDir, relPath), "read");
+    },
+    copyTo: (dir) =>
+      fs.cp(root, dir, {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (source) => !isRemoved(path.relative(root, source)),
+      }),
+  };
+}
+
 function targetPath(sourceType: "file" | "directory", dest: string, relPath: string): string {
   if (sourceType === "file") return dest;
   if (dest === "") return relPath;
@@ -422,7 +442,7 @@ export async function putTransfer(
       return a.targetRel.split("/").length - b.targetRel.split("/").length;
     });
 
-    await options.check?.({
+    const after: TransferPreview = {
       read: async (relPath) => {
         const sent = planned.find((item) => item.type === "file" && item.targetRel === relPath);
         if (sent) return fs.readFile(sent.hostPath);
@@ -438,7 +458,8 @@ export async function putTransfer(
           if (item.type === "file") await fs.copyFile(item.hostPath, target);
         }
       },
-    });
+    };
+    await options.check?.(after, staged.sourceType === "directory" ? dest : undefined);
     await options.beforeApply?.();
 
     try {

@@ -30,6 +30,12 @@ const reason = (err) =>
   messages(err).filter((text, i, all) => text && !all.slice(0, i).some((said) => said.includes(text))).join(": ")
     .slice(0, ${MCP_TOOL_MAX_ERROR_CHARS}) || "The tool failed without a message.";
 
+// A syntax error's trace opens with its file and line, which its message leaves out.
+const place = (err) => {
+  const [first] = String(err?.stack).replace("file://", "").split(EOL);
+  return first.startsWith("${SERVER_MOUNT}/") ? first + ": " : "";
+};
+
 const plainFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   try {
@@ -56,7 +62,7 @@ try {
   ({ tools } = await import("${SERVER_MOUNT}/run.ts"));
   if (typeof tools !== "object" || tools === null) throw new Error("run.ts must export an object named tools.");
 } catch (err) {
-  send({ type: "load_failed", error: reason(err) });
+  send({ type: "load_failed", error: place(err) + reason(err) });
   process.exit(1);
 }
 send({ type: "ready", functions: Object.keys(tools).filter((name) => typeof tools[name] === "function") });

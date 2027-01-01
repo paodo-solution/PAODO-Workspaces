@@ -3,10 +3,14 @@
 import { getStore } from "@/lib/infra/services";
 import { getGraph, type GraphEdge } from "@/lib/agent/graph";
 import { getDrivesForWorkspace, listConnections, type DriveConnection } from "@/lib/drives/store";
+import { listMcpServerConnections, type McpServerConnection } from "@/lib/mcpServers/connections";
+import { getMcpServersForWorkspace } from "@/lib/mcpServers/store";
 
 export interface WorkspaceConnectionCounts {
   /** Drives this workspace can address by name, which is what resolveDriveDir resolves against. */
   drives: number;
+  /** MCP servers whose tools this workspace's agent can call. */
+  mcpServers: number;
   /** Workspaces that may call this one. */
   callers: number;
   /** Workspaces this one may call. Delegation is one-way, so the two rarely match. */
@@ -17,9 +21,15 @@ export interface DriveConnectionCounts {
   workspaces: number;
 }
 
+export interface McpServerConnectionCounts {
+  workspaces: number;
+}
+
 export interface ConnectionCountDeps {
   drivesForWorkspace(workspaceId: string): unknown[];
+  mcpServersForWorkspace(workspaceId: string): unknown[];
   connections(): DriveConnection[];
+  mcpLinks(): McpServerConnection[];
   edges(): GraphEdge[];
   workspaceExists(workspaceId: string): boolean;
 }
@@ -27,7 +37,9 @@ export interface ConnectionCountDeps {
 function defaultDeps(): ConnectionCountDeps {
   return {
     drivesForWorkspace: getDrivesForWorkspace,
+    mcpServersForWorkspace: getMcpServersForWorkspace,
     connections: listConnections,
+    mcpLinks: listMcpServerConnections,
     edges: () => getGraph().edges,
     workspaceExists: (workspaceId) => getStore().getWorkspace(workspaceId) !== undefined,
   };
@@ -50,6 +62,7 @@ export function workspaceConnectionCounts(
     // Already distinct and already narrowed to drives that exist — the store owns that rule because
     // the agent's own name resolution is built on the same call.
     drives: deps.drivesForWorkspace(workspaceId).length,
+    mcpServers: deps.mcpServersForWorkspace(workspaceId).length,
     callers: ends(
       (edge) => edge.target === workspaceId,
       (edge) => edge.source,
@@ -69,5 +82,16 @@ export function driveConnectionCounts(
     .connections()
     .filter((connection) => connection.driveId === driveId)
     .map((connection) => connection.workspaceId);
+  return { workspaces: reachable(workspaceIds, deps.workspaceExists) };
+}
+
+export function mcpServerConnectionCounts(
+  mcpServerId: string,
+  deps: ConnectionCountDeps = defaultDeps(),
+): McpServerConnectionCounts {
+  const workspaceIds = deps
+    .mcpLinks()
+    .filter((link) => link.mcpServerId === mcpServerId)
+    .map((link) => link.workspaceId);
   return { workspaces: reachable(workspaceIds, deps.workspaceExists) };
 }

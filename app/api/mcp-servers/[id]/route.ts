@@ -1,4 +1,4 @@
-// One MCP server: GET, PATCH name or instructions, DELETE (with its files). HTTP translation only; rules in
+// One MCP server: GET, PATCH its fields, DELETE (with its files). HTTP translation only; rules in
 // lib/operations/mcpServers/manage.ts.
 import { type NextRequest, NextResponse } from "next/server";
 import { appErrorResponse, errorResponse, readJsonObject } from "@/lib/api/errorResponse";

@@ -75,6 +75,13 @@ describe("MCP server links", () => {
     ]);
   });
 
+  it("keeps where a link attaches when the pair is connected again without saying", async () => {
+    const { id: mcpServerId } = servers.createMcpServer("crm");
+    await connect({ mcpServerId, workspaceId: "ws-1", sourceHandle: "mcp-server-top", targetHandle: "left" });
+    await connect({ mcpServerId, workspaceId: "ws-1" });
+    expect(await list()).toMatchObject([{ sourceHandle: "mcp-server-top", targetHandle: "left" }]);
+  });
+
   it("refuses an end that does not exist, or is missing", async () => {
     const { id: mcpServerId } = servers.createMcpServer("crm");
     expect((await connect({ mcpServerId: "nope", workspaceId: "ws-1" })).status).toBe(404);

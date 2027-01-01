@@ -81,6 +81,15 @@ describe("internet access", () => {
     );
   });
 
+  it("is set through the server's own fields too, and read back there", async () => {
+    const applied = { internetAccess: true, domainRestriction: true, allowedDomains: ["api.x.com"] };
+    expect(await manage.updateMcpServer(id, applied)).toEqual({ ok: true, mcpServerId: id, applied });
+    expect(policy()).toEqual(["api.x.com"]);
+    expect(await manage.readMcpServer(id)).toMatchObject(applied);
+    await expect(manage.updateMcpServer(id, { internetAccess: false, allowedDomains: ["*"] })).rejects.toThrow();
+    expect(policy()).toEqual(["api.x.com"]);
+  });
+
   it("changes nothing when one value is refused", async () => {
     expect((await patch({ enabled: true, allowedDomains: ["*.x.com"] })).status).toBe(400);
     expect((await patch({ enabled: "yes" })).status).toBe(400);
@@ -109,6 +118,13 @@ describe("secrets", () => {
     for (const file of fs.readdirSync(dir)) {
       expect(fs.readFileSync(path.join(dir, file), "utf-8")).not.toContain(SECRET.value);
     }
+  });
+
+  it("show their names and domains on the server, never a value", async () => {
+    access.storeMcpServerSecret(id, SECRET);
+    const details = await manage.readMcpServer(id);
+    expect(details.secrets).toEqual([{ name: "API_KEY", domains: ["api.x.com"], blockedBy: "internetAccess" }]);
+    expect(JSON.stringify(details)).not.toContain(SECRET.value);
   });
 
   it("follow the workspaces' rules, and need a server", async () => {

@@ -91,6 +91,11 @@ export function requireString(
   return value;
 }
 
+/** Runs `validate` only when `value` was supplied — the update contract's "omitted means unchanged" rule. */
+export function ifDefined<T, R>(value: T | undefined, validate: (value: T) => R): R | undefined {
+  return value === undefined ? undefined : validate(value);
+}
+
 // The "id/name is required" guard. Non-strings are refused, not coerced, so a wrong type is a bad
 // request rather than a misleading not-found.
 export function requireNonEmptyString(

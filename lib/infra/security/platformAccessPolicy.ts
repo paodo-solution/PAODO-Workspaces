@@ -12,6 +12,11 @@ function driveRule(method: string, suffix?: string) {
   return resourceRule("drives", method, suffix);
 }
 
+/** And for an MCP server. */
+function mcpServerRule(method: string, suffix?: string) {
+  return resourceRule("mcp-servers", method, suffix);
+}
+
 /** A `{id}` segment in `suffix` matches exactly one path segment; every other segment is literal. */
 function resourceRule(collection: string, method: string, suffix?: string) {
   const segments = suffix?.split("/").map((s) => (s === "{id}" ? "[^/]+" : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
@@ -75,6 +80,18 @@ const RULES: ReadonlyArray<{
   driveRule("DELETE", "files/content"),
   driveRule("GET", "files/transfer"),
   driveRule("PUT", "files/transfer"),
+  // An MCP server's fields and files, the files checked whole on the way in. Its secrets (env-vars) are absent:
+  // their values are entered in the UI only, so an agent writing the code never holds one.
+  { method: "GET", pathname: /^\/api\/mcp-servers$/ },
+  { method: "POST", pathname: /^\/api\/mcp-servers$/ },
+  mcpServerRule("GET"),
+  mcpServerRule("PATCH"),
+  mcpServerRule("DELETE"),
+  mcpServerRule("GET", "files"),
+  mcpServerRule("GET", "files/content"),
+  mcpServerRule("DELETE", "files/content"),
+  mcpServerRule("GET", "files/transfer"),
+  mcpServerRule("PUT", "files/transfer"),
   // Graphs are read whole and written one edge at a time. PUT /api/workspace-graph is absent: it
   // replaces node positions too, so a canvas-less caller would erase the layout.
   { method: "GET", pathname: /^\/api\/drive-connections$/ },
@@ -83,8 +100,8 @@ const RULES: ReadonlyArray<{
   { method: "GET", pathname: /^\/api\/workspace-graph$/ },
   { method: "POST", pathname: /^\/api\/workspace-graph\/edges$/ },
   { method: "DELETE", pathname: /^\/api\/workspace-graph\/edges$/ },
-  // Either kind by two ids, or by one: which graph a pair or an id belongs to is decided in the app.
-  // GET is the listing a caller with no canvas reads: both graphs joined, every end named.
+  // Any kind by two ids, or by one: which graph a pair or an id belongs to is decided in the app.
+  // GET is the listing a caller with no canvas reads: every graph joined, every end named.
   { method: "GET", pathname: /^\/api\/connections$/ },
   { method: "POST", pathname: /^\/api\/connections$/ },
   { method: "DELETE", pathname: /^\/api\/connections\/[^/]+$/ },

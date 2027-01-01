@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { stripTypeScriptTypes } from "module";
 import { AppError } from "../errors/appError";
-import { EXAMPLE_TOOL, requireCompleteFiles } from "./requirements";
+import { EXAMPLE_FILES, EXAMPLE_TOOL, requireCompleteFiles, type FileProblem } from "./requirements";
 
 const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 
-/** What is refused, with the files given over a complete server's. Null removes a file. */
+/** What is refused, as "file: problem", with the files given over a complete server's. Null removes a file. */
 async function problemsOf(files: Record<string, unknown>): Promise<string[]> {
   const all: Record<string, unknown> = {
     "mcp-server.json": { instructions: "Dates." },
@@ -17,7 +18,8 @@ async function problemsOf(files: Record<string, unknown>): Promise<string[]> {
     return [];
   } catch (err) {
     expect(err).toBeInstanceOf(AppError);
-    return (err as AppError).details?.problems as string[];
+    const problems = (err as AppError).details?.problems as FileProblem[];
+    return problems.map(({ file, problem }) => `${file}: ${problem}`);
   }
 }
 const ofTools = (...tools: unknown[]) => problemsOf({ "tools.json": { tools } });
@@ -31,12 +33,21 @@ describe("requireCompleteFiles", () => {
     expect(await problemsOf({ "mcp-server.json": { instructions: "" }, "tools.json": { tools: [] } })).toEqual([]);
   });
 
+  it("accepts the example files, whose code answers what its tool promises", async () => {
+    expect(await problemsOf(EXAMPLE_FILES)).toEqual([]);
+    const code = stripTypeScriptTypes(EXAMPLE_FILES["run.ts"]);
+    const { tools } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+    expect(Object.keys(tools)).toEqual([EXAMPLE_TOOL.name]);
+    expect(tools.days_between({ from: "2027-01-01", to: "2027-01-31" })).toEqual({ days: 30 });
+  });
+
   it("requires the three files, readable", async () => {
     expect(await problemsOf({ "run.ts": null, "tools.json": null })).toEqual([
       "tools.json: is missing",
       "run.ts: is missing",
     ]);
-    expect(await problemsOf({ "tools.json": "{ nope" })).toEqual(["tools.json: is not valid JSON"]);
+    const [broken] = await problemsOf({ "tools.json": '{\n  "tools": [],\n  nope\n}' });
+    expect(broken).toMatch(/^tools\.json: cannot be read as JSON: .*line 3 column 3/);
     expect(await problemsOf({ "tools.json": [] })).toEqual(["tools.json: must hold a JSON object"]);
     expect(await problemsOf({ "tools.json": {} })).toEqual(["tools.json: tools must be a list"]);
   });
@@ -106,7 +117,7 @@ describe("requireCompleteFiles", () => {
     }
   });
 
-  it("lists the first problems in its message, and counts the rest", async () => {
+  it("counts every problem in its message, and lists the first ones", async () => {
     const tools = Array.from({ length: 30 }, (_, i) => ({ ...EXAMPLE_TOOL, name: `t${i}`, title: "" }));
     const files: Record<string, string> = {
       "tools.json": text({ tools }),
@@ -114,6 +125,9 @@ describe("requireCompleteFiles", () => {
       "mcp-server.json": '{"instructions":"x"}',
     };
     const refusal = requireCompleteFiles(async (file) => Buffer.from(files[file]));
-    await expect(refusal).rejects.toThrow(/Nothing was saved[\s\S]*"t0": title is missing[\s\S]*and 10 more$/);
+    await expect(refusal).rejects.toMatchObject({
+      message: "Nothing was saved: 30 problems to fix, the first 20 listed",
+      details: { problems: { length: 20, 0: { file: "tools.json", problem: 'tool "t0": title is missing' } } },
+    });
   });
 });

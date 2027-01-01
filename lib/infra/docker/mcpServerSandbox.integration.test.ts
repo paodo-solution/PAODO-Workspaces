@@ -101,6 +101,8 @@ describe.skipIf(!dockerAvailable())("MCP server cage, real Docker", () => {
       "good/data/message.json": '{"message":"hello"}',
       "other/run.ts": "export const tools = { secret: () => 'OTHER SERVER' };",
       "syntax/run.ts": "export const tools = {",
+      "typo/run.ts": 'import "./lib/typo.ts";\nexport const tools = {};\n',
+      "typo/lib/typo.ts": "const a = 1;\nconst b = (: 2;\n",
       "noexport/run.ts": "export const other = {};",
       "exits/run.ts": "process.exit(0);",
       "hangs/run.ts": "for (;;);",
@@ -263,6 +265,11 @@ for p,c in json.load(sys.stdin).items():
     ["../ws1", "not_started"],
   ])("does not open %s: %s", async (folder, reason) => {
     await expect(sandbox.open(folder)).rejects.toMatchObject({ reason });
+  });
+
+  it("says which file and line has the syntax error", async () => {
+    await expect(sandbox.open("syntax")).rejects.toThrow(/^\/server\/run\.ts:1: /);
+    await expect(sandbox.open("typo")).rejects.toThrow(/^\/server\/lib\/typo\.ts:2: /);
   });
 
   it("gives its slot back, whatever happened", async () => {

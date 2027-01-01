@@ -10,7 +10,7 @@ The `paodo` CLI manages a whole instance from a terminal: workspaces, drives, fi
 
 **One instance-wide key.** The CLI token is the `platform` kind in the unified credential store (`cli_` prefix, SHA-256 hash only, no subject). Like the other keys, it has two independent axes: an `enabled` flag and the key, and it works only while both are set. It is minted, rotated, revoked and toggled only from `/api/settings/cli-access`, which is UI-only.
 
-**Deny by default.** [platformAccessPolicy.ts](../../../../lib/infra/security/platformAccessPolicy.ts) is the single list of `METHOD + path` rules the token may call. Any route not listed there stays UI-only. Rules are generated (`workspaceRule`, `driveRule`) rather than hand-written regexes, so an unescaped dot or a missing `$` cannot quietly widen access.
+**Deny by default.** [platformAccessPolicy.ts](../../../../lib/infra/security/platformAccessPolicy.ts) is the single list of `METHOD + path` rules the token may call. Any route not listed there stays UI-only. Rules are generated (`workspaceRule`, `driveRule`, `mcpServerRule`) rather than hand-written regexes, so an unescaped dot or a missing `$` cannot quietly widen access.
 
 **Enforced in the request gate, before Next.js.** `checkAuth` in [httpAuth.ts](../../../../lib/infra/security/httpAuth.ts) handles any non-`dat_` `Bearer` request in this order:
 
@@ -30,6 +30,7 @@ The agent (`/agent`, `/agent/stop`) and MCP routes are exempt and authenticate w
 | Schedule: read, replace, update (pausing is `enabled: false`) | Starting, continuing or stopping a conversation (API/MCP only) |
 | Conversations, sessions and calls: read only | `settings/provider-keys`, all methods: no key hints, no spend redirection |
 | Drives (same file surface as workspaces), drive links, graph edges, `connections` | `PUT /api/workspace-graph`, which would erase canvas layout |
+| MCP servers: list, create, read, `PATCH`, delete, and the same file surface | Their `env-vars`: secret values are entered in the UI only. Running a tool: only a workspace's agent does |
 | `GET /api/status`, `/api/models` (catalog with a `hasKey` boolean), `/api/contract` | |
 
 **A versioned contract for a client shipped separately.** The CLI is a public npm package that cannot import app code. `GET /api/contract` publishes settable fields, channels, limits and vocabularies, all built from the constants their validators enforce. Every `/api/` response carries `X-Paodo-Contract: <PLATFORM_CONTRACT_VERSION>`. [surface.test.ts](../../../../lib/operations/contract/surface.test.ts) snapshots the rule list together with the contract's shape. Adding a rule only updates the snapshot. Removing one, or changing a route in a way that breaks callers, also bumps the version.

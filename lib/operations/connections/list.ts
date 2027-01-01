@@ -1,9 +1,11 @@
-// The connection listing: both graphs read together and every end named, whole or narrowed to one id.
-// The two stores stay apart underneath; this only reads them, so a client relays instead of joining.
+// The connection listing: every graph read together and every end named, whole or narrowed to one id.
+// The stores stay apart underneath; this only reads them, so a client relays instead of joining.
 import { AppError, requireNonEmptyString } from "@/lib/errors/appError";
 import { getGraph, type GraphEdge } from "@/lib/agent/graph";
 import { listConnections, listDrives, type DriveConnection } from "@/lib/drives/store";
 import { getStore } from "@/lib/infra/services";
+import { listMcpServerConnections, type McpServerConnection } from "@/lib/mcpServers/connections";
+import { listMcpServers } from "@/lib/mcpServers/store";
 
 // `name` is null for a dangling id. Such rows are listed, not dropped, since the id is the only way to
 // remove them.
@@ -21,12 +23,14 @@ interface NamedEnd {
 export interface AllConnections {
   driveLinks: Array<{ id: string; drive: ListedEnd; workspace: ListedEnd }>;
   agentCalls: Array<{ id: string; caller: ListedEnd; callee: ListedEnd }>;
+  mcpLinks: Array<{ id: string; mcpServer: ListedEnd; workspace: ListedEnd }>;
 }
 
 /** Grouped under the words `workspace get` counts them by, each row holding only its far end. */
 export interface WorkspaceConnections {
   workspace: NamedEnd;
   drives: Array<{ id: string; drive: ListedEnd }>;
+  mcpServers: Array<{ id: string; mcpServer: ListedEnd }>;
   callers: Array<{ id: string; caller: ListedEnd }>;
   callees: Array<{ id: string; callee: ListedEnd }>;
 }
@@ -37,21 +41,31 @@ export interface DriveConnections {
   workspaces: Array<{ id: string; workspace: ListedEnd }>;
 }
 
-export type ConnectionListing = AllConnections | WorkspaceConnections | DriveConnections;
+/** Like a drive, an MCP server is only ever linked to workspaces. */
+export interface McpServerConnections {
+  mcpServer: NamedEnd;
+  workspaces: Array<{ id: string; workspace: ListedEnd }>;
+}
+
+export type ConnectionListing = AllConnections | WorkspaceConnections | DriveConnections | McpServerConnections;
 
 export interface ConnectionListDeps {
   workspaces(): NamedEnd[];
   drives(): NamedEnd[];
+  mcpServers(): NamedEnd[];
   links(): DriveConnection[];
   edges(): GraphEdge[];
+  mcpLinks(): McpServerConnection[];
 }
 
 function defaultDeps(): ConnectionListDeps {
   return {
     workspaces: () => getStore().listWorkspaces(),
     drives: listDrives,
+    mcpServers: listMcpServers,
     links: listConnections,
     edges: () => getGraph().edges,
+    mcpLinks: listMcpServerConnections,
   };
 }
 
@@ -79,8 +93,10 @@ function byNames<Row extends { id: string }>(rows: Row[]): Row[] {
 export function connectionListing(forId?: unknown, deps: ConnectionListDeps = defaultDeps()): ConnectionListing {
   const workspaceNames = namesById(deps.workspaces());
   const driveNames = namesById(deps.drives());
+  const mcpServerNames = namesById(deps.mcpServers());
   const links = deps.links();
   const edges = deps.edges();
+  const mcpLinks = deps.mcpLinks();
 
   if (forId === undefined) {
     return {
@@ -98,6 +114,13 @@ export function connectionListing(forId?: unknown, deps: ConnectionListDeps = de
           callee: end(edge.target, workspaceNames),
         })),
       ),
+      mcpLinks: byNames(
+        mcpLinks.map((link) => ({
+          id: link.id,
+          mcpServer: end(link.mcpServerId, mcpServerNames),
+          workspace: end(link.workspaceId, workspaceNames),
+        })),
+      ),
     };
   }
 
@@ -110,6 +133,11 @@ export function connectionListing(forId?: unknown, deps: ConnectionListDeps = de
         links
           .filter((link) => link.workspaceId === id)
           .map((link) => ({ id: link.id, drive: end(link.driveId, driveNames) })),
+      ),
+      mcpServers: byNames(
+        mcpLinks
+          .filter((link) => link.workspaceId === id)
+          .map((link) => ({ id: link.id, mcpServer: end(link.mcpServerId, mcpServerNames) })),
       ),
       callers: byNames(
         edges
@@ -134,5 +162,16 @@ export function connectionListing(forId?: unknown, deps: ConnectionListDeps = de
       ),
     };
   }
-  throw new AppError("NOT_FOUND", `no workspace or drive has the id ${id}`, { field: "for" });
+  const mcpServer = mcpServerNames.get(id);
+  if (mcpServer !== undefined) {
+    return {
+      mcpServer: { id, name: mcpServer },
+      workspaces: byNames(
+        mcpLinks
+          .filter((link) => link.mcpServerId === id)
+          .map((link) => ({ id: link.id, workspace: end(link.workspaceId, workspaceNames) })),
+      ),
+    };
+  }
+  throw new AppError("NOT_FOUND", `no workspace, drive or MCP server has the id ${id}`, { field: "for" });
 }

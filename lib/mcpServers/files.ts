@@ -132,11 +132,12 @@ export function formatServerForPrompt(name: string, dir: string): string {
   ].join("\n");
 }
 
-/** Keeps the file's other fields. Refuses a broken file rather than erasing what someone wrote in it. */
-export async function writeInstructions(dir: string, instructions: string): Promise<void> {
+// Gives the write to run once nothing else can refuse. It keeps the file's other fields; a broken file is refused here
+// rather than erased.
+export async function prepareInstructions(dir: string, instructions: string): Promise<() => Promise<void>> {
   const server = await readJsonFile(dir, SERVER_FILE);
   if (!server) {
     throw new AppError("CONFLICT", `${SERVER_FILE} is missing or is not a valid JSON object.`, { file: SERVER_FILE });
   }
-  await writeFile(dir, SERVER_FILE, Buffer.from(toJson({ ...server, instructions }), "utf-8"));
+  return () => writeFile(dir, SERVER_FILE, Buffer.from(toJson({ ...server, instructions }), "utf-8"));
 }

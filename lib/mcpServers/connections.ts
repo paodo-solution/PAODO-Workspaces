@@ -23,13 +23,19 @@ export function listMcpServerConnections(): McpServerConnection[] {
   return readJsonList<McpServerConnection>(CONNECTIONS_FILE);
 }
 
-/** One link per pair: connecting a pair again keeps its id and moves its handles. */
+/** One link per pair: connecting a pair again keeps its id, and its handles unless new ones are given. */
 export function connectMcpServer(link: Omit<McpServerConnection, "id">): McpServerConnection {
   const connections = listMcpServerConnections();
   const index = connections.findIndex(
     ({ mcpServerId, workspaceId }) => mcpServerId === link.mcpServerId && workspaceId === link.workspaceId,
   );
-  const connection = { ...link, id: connections[index]?.id ?? mintConnectionId("mcp") };
+  const existing = connections[index];
+  const connection = {
+    ...link,
+    id: existing?.id ?? mintConnectionId("mcp"),
+    sourceHandle: link.sourceHandle ?? existing?.sourceHandle,
+    targetHandle: link.targetHandle ?? existing?.targetHandle,
+  };
   atomicSaveJson(CONNECTIONS_FILE, index === -1 ? [...connections, connection] : connections.with(index, connection));
   // Moving a link in the graph gives no new access.
   if (index === -1) {

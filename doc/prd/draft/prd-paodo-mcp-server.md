@@ -23,7 +23,7 @@ PAODO hosts MCP servers as gateways, shown as nodes of the agent graph. An edge 
 - Tools run isolated and get only their MCP's secrets, as tokens the credential proxy swaps for the real values. Internet access, allowed domains and secrets are set per MCP, as for a workspace, and are off by default.
 - The edge chooses which of the MCP's tools its workspace gets.
 - Every call is logged with tool, arguments, result, workspace, conversation and origin.
-- Everything is doable through the API and the CLI.
+- Everything is doable through the API and the CLI, except two things. Secret values are entered in the UI only, so an agent writing a tool never holds one: the CLI shows their names and domains. And the CLI never runs a tool: it configures, a workspace's agent calls.
 
 ## Open questions
 

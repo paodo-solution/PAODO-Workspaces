@@ -1,5 +1,6 @@
 // The one workspace update path for every trigger (UI, REST, CLI, MCP). Field rules live in their capabilities;
 // this validates the whole request first, applies in a fixed order, and reports what landed.
+import { ifDefined } from "@/lib/errors/appError";
 import { getStore } from "@/lib/infra/services";
 import type { ReasoningEffort } from "@/lib/models/llmSelection";
 import { metadataWrites, validateMetadata, type MetadataWriter, type WorkspaceMetadataInput } from "./metadata";
@@ -32,11 +33,6 @@ export const WORKSPACE_UPDATABLE_FIELDS = [
   "llmModel",
   "reasoningEffort",
 ] as const;
-
-/** Runs `validate` only when `value` was supplied — the update contract's "omitted means unchanged" rule. */
-function ifDefined<T, R>(value: T | undefined, validate: (value: T) => R): R | undefined {
-  return value === undefined ? undefined : validate(value);
-}
 
 /** One result field, present only when `value` was set — so a typo'd key fails to compile instead of silently vanishing. */
 function field<K extends keyof WorkspaceUpdateValues>(

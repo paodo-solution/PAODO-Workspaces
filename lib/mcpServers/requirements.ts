@@ -5,6 +5,7 @@ import {
   MAX_INSTRUCTIONS_LENGTH,
   MAX_TITLE_LENGTH,
   REQUIRED_FILES,
+  RUN_FILE,
   SERVER_FILE,
   TOOL_NAME,
   TOOLS_FILE,
@@ -13,7 +14,12 @@ import { compileToolSchema } from "./schema";
 
 type JsonObject = Record<string, unknown>;
 
-/** Shown with every refusal. A test keeps it valid under the rules below. */
+export interface FileProblem {
+  file: string;
+  problem: string;
+}
+
+/** The tool of EXAMPLE_FILES. A test keeps it valid under the rules below. */
 export const EXAMPLE_TOOL = {
   name: "days_between",
   title: "Days between two dates",
@@ -33,6 +39,20 @@ export const EXAMPLE_TOOL = {
   },
 };
 
+const toJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+
+/** A complete server around that tool, for whoever writes one. The same test saves it. */
+export const EXAMPLE_FILES: Record<(typeof REQUIRED_FILES)[number], string> = {
+  [SERVER_FILE]: toJson({ instructions: "Use these tools for any calculation on dates." }),
+  [TOOLS_FILE]: toJson({ tools: [EXAMPLE_TOOL] }),
+  [RUN_FILE]: `export const tools = {
+  days_between: ({ from, to }: { from: string; to: string }) => ({
+    days: (Date.parse(to) - Date.parse(from)) / 86_400_000,
+  }),
+};
+`,
+};
+
 // Any of these says what a value can be, so none of them also needs a "type".
 const TYPE_KEYWORDS = ["type", "enum", "const", "anyOf", "oneOf", "allOf", "$ref"];
 const MAX_REPORTED_PROBLEMS = 20;
@@ -42,13 +62,13 @@ const isObject = (value: unknown): value is JsonObject =>
 
 const isBlank = (value: unknown): boolean => typeof value !== "string" || !value.trim();
 
-function parseObject(file: string, content: Buffer, problems: string[]): JsonObject | null {
+function parseObject(file: string, content: Buffer, problems: FileProblem[]): JsonObject | null {
   try {
     const parsed: unknown = JSON.parse(content.toString("utf-8"));
     if (isObject(parsed)) return parsed;
-    problems.push(`${file}: must hold a JSON object`);
-  } catch {
-    problems.push(`${file}: is not valid JSON`);
+    problems.push({ file, problem: "must hold a JSON object" });
+  } catch (err) {
+    problems.push({ file, problem: `cannot be read as JSON: ${err instanceof Error ? err.message : String(err)}` });
   }
   return null;
 }
@@ -92,7 +112,7 @@ function schemaProblems(tool: JsonObject, field: "inputSchema" | "outputSchema")
 }
 
 function toolProblems(tool: unknown, index: number, seen: Set<string>): string[] {
-  if (!isObject(tool)) return [`${TOOLS_FILE}: tool ${index + 1} must be a JSON object`];
+  if (!isObject(tool)) return [`tool ${index + 1} must be a JSON object`];
   const problems: string[] = [];
   const { name } = tool;
   if (typeof name !== "string" || !name) problems.push("name is missing");
@@ -109,51 +129,54 @@ function toolProblems(tool: unknown, index: number, seen: Set<string>): string[]
   }
   problems.push(...schemaProblems(tool, "inputSchema"), ...schemaProblems(tool, "outputSchema"));
   const label = typeof name === "string" && name ? JSON.stringify(name.slice(0, 128)) : String(index + 1);
-  return problems.map((problem) => `${TOOLS_FILE}: tool ${label}: ${problem}`);
+  return problems.map((problem) => `tool ${label}: ${problem}`);
 }
 
 // Instructions are required once there is a tool to explain: a new server starts with neither.
 function instructionsProblems(server: JsonObject, hasTools: boolean): string[] {
   const { instructions = "" } = server;
-  if (typeof instructions !== "string") return [`${SERVER_FILE}: instructions must be a string`];
+  if (typeof instructions !== "string") return ["instructions must be a string"];
   if (instructions.length > MAX_INSTRUCTIONS_LENGTH) {
-    return [`${SERVER_FILE}: instructions cannot exceed ${MAX_INSTRUCTIONS_LENGTH} characters`];
+    return [`instructions cannot exceed ${MAX_INSTRUCTIONS_LENGTH} characters`];
   }
-  return hasTools && isBlank(instructions) ? [`${SERVER_FILE}: instructions is missing`] : [];
+  return hasTools && isBlank(instructions) ? ["instructions is missing"] : [];
 }
 
 // Throws one refusal listing everything missing, or answers the tools' names. `read` gives a file as it would be
 // once saved, null if absent.
 export async function requireCompleteFiles(read: (file: string) => Promise<Buffer | null>): Promise<string[]> {
-  const problems: string[] = [];
+  const problems: FileProblem[] = [];
+  const add = (file: string, found: string[]) => problems.push(...found.map((problem) => ({ file, problem })));
   const contents = new Map<string, Buffer>();
   for (const file of REQUIRED_FILES) {
     const content = await read(file);
     if (content) contents.set(file, content);
-    else problems.push(`${file}: is missing`);
+    else add(file, ["is missing"]);
   }
 
   const toolsFile = contents.get(TOOLS_FILE);
   const declared = toolsFile ? parseObject(TOOLS_FILE, toolsFile, problems) : null;
   const tools = Array.isArray(declared?.tools) ? (declared.tools as unknown[]) : [];
-  if (declared && !Array.isArray(declared.tools)) problems.push(`${TOOLS_FILE}: tools must be a list`);
+  if (declared && !Array.isArray(declared.tools)) add(TOOLS_FILE, ["tools must be a list"]);
   const seen = new Set<string>();
-  problems.push(...tools.flatMap((tool, index) => toolProblems(tool, index, seen)));
+  add(
+    TOOLS_FILE,
+    tools.flatMap((tool, index) => toolProblems(tool, index, seen)),
+  );
 
   const serverFile = contents.get(SERVER_FILE);
   const server = serverFile ? parseObject(SERVER_FILE, serverFile, problems) : null;
-  if (server) problems.push(...instructionsProblems(server, tools.length > 0));
+  if (server) add(SERVER_FILE, instructionsProblems(server, tools.length > 0));
 
   if (problems.length) throw incompleteFiles(problems);
   return [...seen];
 }
 
-/** The refusal for files that cannot be saved, with every problem and a complete tool as an example. */
-export function incompleteFiles(problems: string[]): AppError {
-  const shown = problems.slice(0, MAX_REPORTED_PROBLEMS).map((problem) => `- ${problem}`);
-  if (problems.length > shown.length) shown.push(`- and ${problems.length - shown.length} more`);
-  return new AppError("MCP_SERVER_FILES_INVALID", `Nothing was saved. To fix:\n${shown.join("\n")}`, {
-    problems,
-    exampleTool: EXAMPLE_TOOL,
+/** The refusal for files that cannot be saved: how many problems in the message, each of them in the details. */
+export function incompleteFiles(problems: FileProblem[]): AppError {
+  const count = `${problems.length} problem${problems.length === 1 ? "" : "s"} to fix`;
+  const rest = problems.length > MAX_REPORTED_PROBLEMS ? `, the first ${MAX_REPORTED_PROBLEMS} listed` : "";
+  return new AppError("MCP_SERVER_FILES_INVALID", `Nothing was saved: ${count}${rest}`, {
+    problems: problems.slice(0, MAX_REPORTED_PROBLEMS),
   });
 }

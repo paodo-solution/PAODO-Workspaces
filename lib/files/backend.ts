@@ -10,4 +10,6 @@ export interface FileBackend extends FileWriteHooks {
   logContext: Record<string, unknown>;
   /** Refuses a transfer by throwing, before anything is written. */
   checkTransfer?: TransferCheck;
+  /** Refuses a deletion by throwing, before anything is removed. */
+  checkRemoval?: (relPath: string) => Promise<void>;
 }

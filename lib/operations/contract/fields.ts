@@ -1,6 +1,11 @@
 // Everything a programmatic caller would otherwise restate: settable fields, channels, limits, vocabularies
 // and what replies mean — each built from the constant or type its own code enforces, so no copy can age.
-import { MAX_DRIVE_LISTING_ENTRIES } from "@/lib/infra/limits";
+import {
+  MAX_DRIVE_LISTING_ENTRIES,
+  MCP_SERVER_MEMORY,
+  MCP_TOOL_MAX_RESULT_BYTES,
+  MCP_TOOL_TIMEOUT_MS,
+} from "@/lib/infra/limits";
 import { CREDENTIAL_CHANNELS, PLATFORM_CONTRACT_VERSION } from "@/lib/infra/security/platformAccessPolicy";
 import { SESSION_PREVIEW_MAX_CHARS } from "@/lib/operations/conversations/sessions";
 import { scheduleTickMs } from "@/lib/schedules/tick";
@@ -8,7 +13,11 @@ import type { RunStatus } from "@/lib/schedules/types";
 import { MAX_DASHBOARD_TURNS, type SessionOrigin, type SessionStatus, type ToolStatus } from "@/lib/usage/types";
 import { MAX_DRIVE_NAME_LENGTH } from "@/lib/drives/name";
 import { MAX_DRIVE_DESCRIPTION_LENGTH } from "@/lib/drives/limits";
+import { MAX_INSTRUCTIONS_LENGTH, MAX_TITLE_LENGTH, RUN_FILE, SERVER_FILE, TOOLS_FILE } from "@/lib/mcpServers/layout";
+import { MAX_MCP_SERVER_NAME_LENGTH } from "@/lib/mcpServers/name";
+import { EXAMPLE_FILES } from "@/lib/mcpServers/requirements";
 import { UPDATABLE_FIELDS as DRIVE_UPDATABLE_FIELDS } from "@/lib/operations/drives/manage";
+import { UPDATABLE_FIELDS as MCP_SERVER_UPDATABLE_FIELDS } from "@/lib/operations/mcpServers/manage";
 import { SCHEDULE_FIELDS } from "@/lib/operations/schedules/schedule";
 import { WORKSPACE_UPDATABLE_FIELDS } from "@/lib/operations/workspace/update";
 import { MAX_ALLOWED_DOMAINS } from "@/lib/operations/egressSettings";
@@ -36,13 +45,13 @@ type FieldsOf<Names extends readonly string[]> = Record<Names[number], ContractF
 
 const MODEL_CATALOG = "from the model catalog (GET /api/models)";
 
-/** Workspace and drive names share one policy (lib/workspace/name.ts, lib/drives/name.ts). */
+/** Workspaces, drives and MCP servers share one name policy (name.ts in lib/workspace, lib/drives, lib/mcpServers). */
 const NAME_RULE = (max: number) =>
   `1-${max} characters, no path separators, none of < > : " | ? *, no leading or trailing dot, not a Windows device name (CON, NUL, COM1…)`;
 
 /** Uniqueness as normalizeForUniqueness enforces it: trimmed, NFC and case-folded, accents kept. */
-const uniqueName = (noun: string) =>
-  `Unique across ${noun}s, ignoring case: an agent addresses a ${noun} by name, so a taken name is refused.`;
+const uniqueName = (noun: string, article = "a") =>
+  `Unique across ${noun}s, ignoring case: an agent addresses ${article} ${noun} by name, so a taken name is refused.`;
 
 /** A session status named in an effect, typed so a renamed status fails to compile here. */
 const endsAs = (status: SessionStatus) => `the session ends ${status}`;
@@ -126,6 +135,34 @@ const drive: FieldsOf<typeof DRIVE_UPDATABLE_FIELDS> = {
     effect:
       "Whether connected agents may change the drive's files; false, the default, keeps it read-only for agents. The UI, API and CLI can always write.",
   },
+};
+
+// Internet access reads as a workspace's does, but holds for the server's own code only.
+const mcpServer: FieldsOf<typeof MCP_SERVER_UPDATABLE_FIELDS> = {
+  name: {
+    type: "string",
+    rule: NAME_RULE(MAX_MCP_SERVER_NAME_LENGTH),
+    effect: uniqueName("MCP server", "an"),
+  },
+  instructions: {
+    type: "string",
+    rule: `0-${MAX_INSTRUCTIONS_LENGTH} characters`,
+    effect:
+      `Given to every agent connected to the server: when and how to use its tools. Written to ${SERVER_FILE}, and ` +
+      "required once the server has tools.",
+  },
+  internetAccess: {
+    type: "boolean",
+    effect:
+      "While false, the default, the server's tools reach no host. While true, they reach every host unless " +
+      "domainRestriction is true. The workspaces that use them are not affected.",
+  },
+  domainRestriction: {
+    type: "boolean",
+    effect:
+      "While true and internetAccess is true, the tools reach only allowedDomains; an empty list blocks every host.",
+  },
+  allowedDomains: workspace.allowedDomains,
 };
 
 /** Hard numbers a caller would otherwise quote from memory. Each is the constant its code enforces. */
@@ -255,10 +292,34 @@ function describe() {
     },
     // Kept for CLIs that still print it; fields.drive.name now says the same. Drop with the next version.
     drive: { unique: uniqueName("drive") },
+    mcpServer: {
+      [SERVER_FILE]: "instructions: when and how agents should use the server.",
+      [TOOLS_FILE]:
+        "tools: the list of tools in the standard MCP format. Each needs a name, a title of at most " +
+        `${MAX_TITLE_LENGTH} characters, a description, an inputSchema and an outputSchema, where every value has a type.`,
+      [RUN_FILE]:
+        "Exports tools, an object with one function per tool, under the same name. It gets the arguments as one " +
+        "object and returns plain data matching outputSchema; what it throws is what the agent reads.",
+      code:
+        "TypeScript run by Node with types removed, so no enum or namespace. Nothing is installed: use Node's own " +
+        'modules and files pushed beside it, imported with their extension, e.g. "./lib/dates.ts".',
+      checks:
+        "A push is checked whole, with the files already there, and run.ts is loaded. Anything missing refuses it, " +
+        "lists every problem and saves nothing. A server's folder is refused anywhere but at the root. A deletion " +
+        "that would leave the server incomplete is refused too.",
+      secrets:
+        "Names and domains only. A value is entered in the PAODO UI, never here. A secret named API_KEY is " +
+        "process.env.API_KEY in run.ts, and works only in calls to its domains, with internetAccess on.",
+      limits:
+        `${MCP_TOOL_TIMEOUT_MS / 1000} seconds per call, ${MCP_SERVER_MEMORY.toUpperCase()}B of memory and ` +
+        `${MCP_TOOL_MAX_RESULT_BYTES / (1024 * 1024)} MB per answer. The server's own folder is read-only, and nothing ` +
+        "written elsewhere is kept.",
+    },
     connection: {
       pairs:
-        "A drive and a workspace make a drive link, in either order; two workspaces make an agent call, the " +
-        "first calling the second. Two drives are refused, and so is the same id twice.",
+        "A drive and a workspace: a drive link. An MCP server and a workspace: an MCP server link. Both in either " +
+        "order. Two workspaces: an agent call, the first calling the second. Any other pair is refused, and so is " +
+        "the same id twice.",
       agentCalls:
         "One way only, and a capability: the caller is given the delegation tools and may run the " +
         "callee, which is not true the other way round. The graph stays acyclic, so an edge that would " +
@@ -266,32 +327,43 @@ function describe() {
       driveLinks:
         "Both ends read and write the same files, and the workspace can address the drive by name from " +
         "that moment. Every workspace already on the drive sees whatever this one writes.",
+      mcpLinks:
+        "The workspace's agent can call every tool of the MCP server from its next message. It never sees the " +
+        "server's code or secrets, and lends it none of its own.",
       idempotent:
         "Connecting an already-connected pair is not an error and not a second connection: it answers with " +
         "the id the pair already has.",
       connectionId:
-        "The id itself says which graph it is in — link_ for a drive link, call_ for an agent call. A " +
-        "workspace or drive id is not one and is refused.",
+        "The id itself says which graph it is in — link_ for a drive link, call_ for an agent call, " +
+        "mcp_ for an MCP server link. The id of a workspace, drive or MCP server is not one and is refused.",
     },
   };
 }
 
 export interface PlatformContract {
   version: number;
-  fields: { workspace: typeof workspace; schedule: typeof schedule; drive: typeof drive };
+  fields: {
+    workspace: typeof workspace;
+    schedule: typeof schedule;
+    drive: typeof drive;
+    mcpServer: typeof mcpServer;
+  };
   channels: typeof CREDENTIAL_CHANNELS;
   limits: ReturnType<typeof limits>;
   values: Record<"sessionStatus" | "sessionOrigin" | "toolStatus" | "scheduleRunStatus", Record<string, string>>;
   describe: ReturnType<typeof describe>;
+  /** Whole files a caller can start from, by name. */
+  examples: { mcpServer: typeof EXAMPLE_FILES };
 }
 
 export function getPlatformContract(): PlatformContract {
   return {
     version: PLATFORM_CONTRACT_VERSION,
-    fields: { workspace, schedule, drive },
+    fields: { workspace, schedule, drive, mcpServer },
     channels: CREDENTIAL_CHANNELS,
     limits: limits(),
     values: { sessionStatus, sessionOrigin, toolStatus, scheduleRunStatus },
     describe: describe(),
+    examples: { mcpServer: EXAMPLE_FILES },
   };
 }
