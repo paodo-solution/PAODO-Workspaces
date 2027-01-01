@@ -6,8 +6,8 @@ import {
   setInternetAccessPolicy,
   type InternetAccessRecord,
 } from "@/lib/infra/proxy/internetAccessPolicy";
-import { mcpPrincipal } from "@/lib/infra/proxy/mcpProxyIdentity";
-import { deleteAllForWorkspace } from "@/lib/infra/security/workspaceSecretStore";
+import { mcpPrincipal } from "@/lib/infra/proxy/mcpPrincipal";
+import { deleteAllForWorkspace, deleteSecret } from "@/lib/infra/security/workspaceSecretStore";
 import { AppError } from "@/lib/errors/appError";
 import {
   accessOf,
@@ -21,14 +21,8 @@ import {
   validateDomainRestriction,
   validateInternetAccess,
 } from "@/lib/operations/workspace/egress";
-import {
-  deleteWorkspaceSecret,
-  listWorkspaceSecrets,
-  storeWorkspaceSecret,
-  validateSecret,
-  type SecretHolderLookup,
-  type ThirdPartySecret,
-} from "@/lib/operations/workspace/secrets";
+import { listSecrets, storeSecret, type ThirdPartySecret } from "@/lib/operations/secrets";
+import { validateSecret } from "@/lib/operations/workspace/secrets";
 
 const log = createLogger("mcpServerAccess");
 
@@ -94,19 +88,18 @@ export function updateMcpServerAccess(id: string, input: Record<string, unknown>
   };
 }
 
-const holder = (id: string): SecretHolderLookup => ({ getWorkspace: () => requireAccess(id) });
-
 export function listMcpServerSecrets(id: string): ThirdPartySecret[] {
-  return listWorkspaceSecrets(mcpPrincipal(id), holder(id));
+  return listSecrets(mcpPrincipal(id), requireAccess(id));
 }
 
 export function storeMcpServerSecret(id: string, input: unknown): ThirdPartySecret {
   requireAccess(id);
-  return storeWorkspaceSecret(mcpPrincipal(id), validateSecret(input), holder(id));
+  return storeSecret(mcpPrincipal(id), validateSecret(input), () => requireAccess(id));
 }
 
 export function deleteMcpServerSecret(id: string, name: string): boolean {
-  return deleteWorkspaceSecret(mcpPrincipal(id), name, holder(id)) === true;
+  requireAccess(id);
+  return deleteSecret(mcpPrincipal(id), name);
 }
 
 export function forgetMcpServerAccess(id: string): void {

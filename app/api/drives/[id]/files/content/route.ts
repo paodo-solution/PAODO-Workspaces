@@ -10,7 +10,7 @@ import { moveFileContent } from "@/lib/files/move";
 import type { FileBackend } from "@/lib/files/backend";
 
 function backend(id: string): FileBackend {
-  return { dir: driveContentDir(id), logContext: { driveId: id, route: "drive-files/content" } };
+  return { space: "drive", dir: driveContentDir(id), logContext: { driveId: id, route: "drive-files/content" } };
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {

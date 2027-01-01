@@ -11,6 +11,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const server = requireMcpServer(id, req);
   if (server instanceof NextResponse) return server;
   return getFileContent(req, {
+    space: "mcp_server",
     dir: mcpServerDir(id),
     logContext: { mcpServerId: id, route: "mcp-server-files/content" },
   });

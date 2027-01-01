@@ -119,7 +119,6 @@ export default function DrivePage({ params }: { params: Promise<{ id: string }> 
             <FileViewer
               ref={viewerRef}
               apiBase={apiBase}
-              workspaceId={id}
               filePath={selectedFile}
               onClose={() => {
                 setViewerOpen(false);

@@ -46,13 +46,7 @@ export default function McpServerPage({ params }: { params: Promise<{ id: string
           <div className="ws-divider" onMouseDown={startDrag} />
           <div className="flex-1 min-w-0 flex flex-col bg-bg relative">
             {isDragging && <div className="absolute inset-0 z-10" />}
-            <FileViewer
-              readOnly
-              apiBase={apiBase}
-              workspaceId={id}
-              filePath={openFile}
-              onClose={() => setOpenFile(null)}
-            />
+            <FileViewer readOnly apiBase={apiBase} filePath={openFile} onClose={() => setOpenFile(null)} />
           </div>
         </div>
       )}

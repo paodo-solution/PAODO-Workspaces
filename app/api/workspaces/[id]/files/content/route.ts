@@ -13,6 +13,7 @@ import type { Workspace } from "@/lib/workspace/types";
 
 function backend(ws: Workspace): FileBackend {
   return {
+    space: "workspace",
     dir: ws.dir,
     logContext: { workspaceId: ws.id, route: "files/content" },
     // Old root-owned files are overwritten through the container; r+ without create, so a concurrent move can't

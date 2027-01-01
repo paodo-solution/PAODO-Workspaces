@@ -215,7 +215,7 @@ function WorkspacePageInner({ params }: { params: Promise<{ id: string }> }) {
                 >
                   <FileViewer
                     ref={viewerRef}
-                    workspaceId={id}
+                    apiBase={`/api/workspaces/${id}`}
                     filePath={selectedFile}
                     onClose={() => setViewerOpen(false)}
                     onSelfWrite={(path) => sendMessage({ type: "self_write", path })}

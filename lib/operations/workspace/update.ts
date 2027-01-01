@@ -4,6 +4,7 @@ import { getStore } from "@/lib/infra/services";
 import type { ReasoningEffort } from "@/lib/models/llmSelection";
 import { metadataWrites, validateMetadata, type MetadataWriter, type WorkspaceMetadataInput } from "./metadata";
 import { currentModelSelection, publicModelSelection, type WorkspaceLookup } from "./read";
+import type { SecretInput } from "@/lib/operations/secrets";
 import { setChannelEnabled, validateChannelEnabled, type ChannelCredentials } from "./access";
 import {
   setDomainAllowlist,
@@ -14,13 +15,7 @@ import {
   type EgressServices,
   type EgressWriter,
 } from "./egress";
-import {
-  storeWorkspaceSecret,
-  validateSecret,
-  type SecretStore,
-  type ThirdPartySecret,
-  type WorkspaceSecretInput,
-} from "./secrets";
+import { storeWorkspaceSecret, validateSecret, type SecretStore, type ThirdPartySecret } from "./secrets";
 import { WorkspaceUpdateFailure } from "./errors";
 import { egressWarning } from "@/lib/workspace/domain";
 
@@ -62,7 +57,7 @@ export type UpdateWorkspaceInput = WorkspaceMetadataInput & {
   allowedDomains?: string[];
   workspaceApiAccess?: boolean;
   workspaceMcpAccess?: boolean;
-  secret?: WorkspaceSecretInput;
+  secret?: SecretInput;
 };
 
 export interface UpdateWorkspaceResult {

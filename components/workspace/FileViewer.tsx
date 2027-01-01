@@ -39,21 +39,19 @@ export interface FileViewerHandle {
 }
 
 interface Props {
-  workspaceId: string;
   filePath: string | null;
   onClose: () => void;
   onSelfWrite?: (path: string) => void;
-  /** API base for file routes. Defaults to the workspace path; drives pass /api/drives/<id>. */
-  apiBase?: string;
+  /** The files' owner, like /api/workspaces/<id>. */
+  apiBase: string;
   /** Only shows the file: no save, no delete, and always one file open, so nothing to close. */
   readOnly?: boolean;
 }
 
 const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
-  { workspaceId, filePath, onClose, onSelfWrite, apiBase, readOnly = false },
+  { filePath, onClose, onSelfWrite, apiBase, readOnly = false },
   ref,
 ) {
-  const base = apiBase ?? `/api/workspaces/${workspaceId}`;
   const {
     fileType,
     content,
@@ -72,7 +70,7 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
     notifyFileMoveStarted,
     notifyFileMoveCancelled,
     notifyFileMoved,
-  } = useFileContent(workspaceId, filePath, { onClose, onSelfWrite, apiBase: base });
+  } = useFileContent(filePath, { onClose, onSelfWrite, apiBase });
 
   // Markdown files can toggle a rendered preview; all other files are source-only.
   const isMarkdown = /\.(md|markdown)$/i.test(filePath ?? "");
@@ -102,7 +100,7 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
   }
 
   const displayPath = filePath ? filePath.split("/").slice(-3).join("/") : "";
-  const rawUrl = filePath ? `${base}/files/content?path=${encodeURIComponent(filePath)}&raw=1` : "";
+  const rawUrl = filePath ? `${apiBase}/files/content?path=${encodeURIComponent(filePath)}&raw=1` : "";
 
   const closeBtn = !readOnly && (
     <button className="iconbtn" onClick={onClose} title="Close viewer" aria-label="Close viewer">

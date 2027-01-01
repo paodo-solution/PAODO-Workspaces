@@ -10,7 +10,8 @@ import {
 } from "../security/workspaceSecretStore";
 import { PROXY_CA_ROOT } from "../proxy/proxyCaPaths";
 import { envArgs, type IDockerClient } from "./dockerClient";
-import { mcpPrincipal, mcpProxyCredentials } from "../proxy/mcpProxyIdentity";
+import { mcpPrincipal } from "../proxy/mcpPrincipal";
+import { mcpProxyCredentials } from "../proxy/mcpProxyIdentity";
 import { CREDENTIAL_PROXY_ALIAS } from "./proxyNetworkManager";
 import { CREDENTIAL_PROXY_PORT, RELAY_PROXY_URL } from "./proxyRelay";
 import { createLogger } from "../logger";

@@ -7,5 +7,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const ws = requireWorkspace(id);
   if (ws instanceof NextResponse) return ws;
-  return getFileTree(req, { dir: ws.dir, logContext: { workspaceId: id, route: "workspace-files" } });
+  return getFileTree(req, {
+    space: "workspace",
+    dir: ws.dir,
+    logContext: { workspaceId: id, route: "workspace-files" },
+  });
 }

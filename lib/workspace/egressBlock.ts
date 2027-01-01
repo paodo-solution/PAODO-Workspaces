@@ -1,7 +1,7 @@
 // Turns a network failure the workspace's own internet settings caused into one plain line for the agent,
 // since the proxy's bare 403 or a dead relay never says why.
-import type { Workspace } from "../../workspace/types";
-import { enforcedDomains, isHostAllowed, NAMED_HOSTS_MAX } from "../../workspace/domain";
+import type { Workspace } from "./types";
+import { enforcedDomains, isHostAllowed, NAMED_HOSTS_MAX } from "./domain";
 
 export type EgressPolicy = Pick<Workspace, "internetAccess" | "domainAllowlist">;
 

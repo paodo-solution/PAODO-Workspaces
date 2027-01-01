@@ -6,7 +6,7 @@ import { PROXY_CA_ROOT } from "./proxyCaPaths";
 import { atomicSaveJson, readJson } from "../jsonPersist";
 import { globalSingleton } from "../globalSingleton";
 import { createLogger } from "../logger";
-import { isMcpPrincipal } from "./mcpProxyIdentity";
+import { isMcpPrincipal } from "./mcpPrincipal";
 import type { DomainAllowlist } from "../../workspace/types";
 import { enforcedDomains, isHostAllowed } from "../../workspace/domain";
 

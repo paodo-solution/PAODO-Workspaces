@@ -17,6 +17,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const server = requireMcpServer(id, req);
   if (server instanceof NextResponse) return server;
   return putFileTransfer(req, {
+    space: "mcp_server",
     dir: mcpServerDir(id),
     logContext: { mcpServerId: id, route: "mcp-server-files/transfer" },
     checkTransfer: checkServerFiles(defaultMcpServerSandbox, id),

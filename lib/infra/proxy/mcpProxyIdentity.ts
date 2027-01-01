@@ -1,13 +1,8 @@
 // How an MCP server's cage names itself to the credential proxy. Its code can read that identity, so it is signed
 // for one network and a short time: copied anywhere else, a workspace included, it opens nothing.
 import net from "net";
+import { isMcpPrincipal, mcpPrincipal } from "./mcpPrincipal";
 import { deriveProxySecret } from "./proxyCA";
-
-const PREFIX = "mcp_";
-
-/** The key of an MCP server's internet policy and secrets, beside the workspaces' plain ids. */
-export const mcpPrincipal = (serverId: string): string => `${PREFIX}${serverId}`;
-export const isMcpPrincipal = (principal: string): boolean => principal.startsWith(PREFIX);
 
 // mcp_<server id>_<subnet address>_<subnet bits>_<expiry, epoch ms>
 const USERNAME = /^(mcp_[A-Za-z0-9-]+)_([0-9.]+)_(\d{1,2})_(\d+)$/;

@@ -5,10 +5,6 @@ import path from "path";
 import { NextRequest } from "next/server";
 import { initWorkspaceSecretVault } from "@/lib/infra/security/workspaceSecretVaultInit";
 
-vi.mock("@/lib/infra/docker/defaultMcpServerSandbox", () => ({
-  defaultMcpServerNetworks: { remove: async () => {} },
-}));
-
 const VAULT = path.join(process.env.PAODO_WORKSPACE_SECRET_VAULT_ROOT!, "vault.json");
 const POLICY = path.join(process.env.PAODO_PROXY_CA_ROOT!, "internet-access.json");
 
@@ -109,7 +105,7 @@ describe("secrets", () => {
     const { listSecretMeta } = await import("@/lib/infra/security/workspaceSecretStore");
     access.storeMcpServerSecret(id, SECRET);
     await patch({ enabled: true });
-    await manage.deleteMcpServer(id);
+    await manage.deleteMcpServer(id, { remove: async () => {} });
     expect(listSecretMeta(`mcp_${id}`)).toEqual([]);
     expect(policy()).toBeUndefined();
   });

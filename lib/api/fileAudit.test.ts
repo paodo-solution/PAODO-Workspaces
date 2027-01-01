@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const workspace = () => ({ dir: ws, logContext: { workspaceId: "w1", route: "test" } });
+const workspace = () => ({ space: "workspace" as const, dir: ws, logContext: { workspaceId: "w1", route: "test" } });
 
 async function tarOf(dir: string): Promise<Uint8Array> {
   const chunks: Buffer[] = [];
@@ -112,7 +112,7 @@ describe("file audit lines", () => {
     ]);
     expect(lines[0]).not.toHaveProperty("snapshot");
     lines.length = 0;
-    await putFileTransfer(await put(), { dir: ws, logContext: { driveId: "d1" } });
+    await putFileTransfer(await put(), { space: "drive", dir: ws, logContext: { driveId: "d1" } });
     expect(lines).toEqual([
       expect.objectContaining({ event: "drive_files_pushed", outcome: "succeeded", driveId: "d1" }),
     ]);

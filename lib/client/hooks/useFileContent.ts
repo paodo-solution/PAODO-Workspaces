@@ -10,16 +10,11 @@ export type FileType = "text" | "image" | "binary" | null;
 interface Options {
   onClose: () => void;
   onSelfWrite?: (path: string) => void;
-  /** API base for file routes. Defaults to the workspace path; drives pass /api/drives/<id>. */
-  apiBase?: string;
+  /** The files' owner, like /api/workspaces/<id>. */
+  apiBase: string;
 }
 
-export function useFileContent(
-  workspaceId: string,
-  filePath: string | null,
-  { onClose, onSelfWrite, apiBase }: Options,
-) {
-  const base = apiBase ?? `/api/workspaces/${workspaceId}`;
+export function useFileContent(filePath: string | null, { onClose, onSelfWrite, apiBase }: Options) {
   const [fileType, setFileType] = useState<FileType>(null);
   const [content, setContent] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -61,7 +56,7 @@ export function useFileContent(
       }
       setError(null);
       try {
-        const res = await fetch(`${base}/files/content?path=${encodeURIComponent(path)}`);
+        const res = await fetch(`${apiBase}/files/content?path=${encodeURIComponent(path)}`);
         if (res.status === 404) {
           onCloseRef.current();
           return;
@@ -80,7 +75,7 @@ export function useFileContent(
         if (!silent) setLoading(false);
       }
     },
-    [base],
+    [apiBase],
   );
 
   // This effect is the file-selection state machine: it must clear stale content synchronously when
@@ -107,7 +102,7 @@ export function useFileContent(
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`${base}/files/content`, {
+      const res = await fetch(`${apiBase}/files/content`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path, content: currentDraft }),
@@ -123,14 +118,14 @@ export function useFileContent(
     } finally {
       setSaving(false);
     }
-  }, [base]);
+  }, [apiBase]);
 
   const deleteFile = useCallback(async () => {
     const path = filePathRef.current;
     if (!path) return;
     setDeleting(true);
     try {
-      const res = await fetch(`${base}/files/content?path=${encodeURIComponent(path)}`, { method: "DELETE" });
+      const res = await fetch(`${apiBase}/files/content?path=${encodeURIComponent(path)}`, { method: "DELETE" });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}) as { error?: string; message?: string });
         setError(`Delete failed: ${body.error || body.message || `${res.status} ${res.statusText}`}`);
@@ -142,7 +137,7 @@ export function useFileContent(
     } finally {
       setDeleting(false);
     }
-  }, [base]);
+  }, [apiBase]);
 
   // Reload the open file after an agent-side edit, but never overwrite a local draft.
   const notifyFilesChanged = useCallback(

@@ -2,6 +2,7 @@
 // lib/operations/mcpServers/manage.ts.
 import { type NextRequest, NextResponse } from "next/server";
 import { appErrorResponse, errorResponse, readJsonObject } from "@/lib/api/errorResponse";
+import { defaultMcpServerNetworks } from "@/lib/infra/docker/defaultMcpServerSandbox";
 import { createLogger } from "@/lib/infra/logger";
 import { deleteMcpServer, readMcpServer, updateMcpServer } from "@/lib/operations/mcpServers/manage";
 
@@ -44,7 +45,7 @@ export async function PATCH(req: NextRequest, { params }: Context) {
 export async function DELETE(req: NextRequest, { params }: Context) {
   const { id } = await params;
   try {
-    return NextResponse.json({ ok: true, ...(await deleteMcpServer(id)) });
+    return NextResponse.json({ ok: true, ...(await deleteMcpServer(id, defaultMcpServerNetworks)) });
   } catch (err) {
     const expected = appErrorResponse(err, req);
     if (expected) return expected;

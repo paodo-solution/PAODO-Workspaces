@@ -1,6 +1,6 @@
 // Runs one tool of an MCP server: its arguments are checked against tools.json before its code runs, its answer
 // after. Who may call it is the caller's to check.
-import { egressBlockMessage } from "@/lib/agent/tools/egressBlock";
+import { egressBlockMessage } from "@/lib/workspace/egressBlock";
 import { formatSchemaErrors } from "@/lib/jsonSchema/formatErrors";
 import {
   isOpenError,

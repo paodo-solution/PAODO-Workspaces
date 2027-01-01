@@ -4,7 +4,7 @@
 import { StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
 import type { PrivilegedRunner } from "../interfaces";
-import { egressBlockMessage, type EgressPolicy } from "./egressBlock";
+import { egressBlockMessage, type EgressPolicy } from "@/lib/workspace/egressBlock";
 import { APT_CLEANUP_SCRIPT, APT_KEEP_ARGS, APT_KEEP_PREPARE } from "../../workspace/apt";
 
 // name, or name=version. Lowercase apt package-name charset only; rejects `/`, spaces, and any

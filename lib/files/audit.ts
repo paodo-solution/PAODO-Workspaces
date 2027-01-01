@@ -10,9 +10,8 @@ export function auditFiles(
   action: "files_pulled" | "files_pushed" | "file_deleted",
   fields: object,
 ): void {
-  const space = "workspaceId" in be.logContext ? "workspace" : "mcpServerId" in be.logContext ? "mcp_server" : "drive";
   audit.info(
-    { ...be.logContext, event: `${space}_${action}`, outcome: "succeeded", ...fields },
-    `${space} ${action.replace("_", " ")}`,
+    { ...be.logContext, event: `${be.space}_${action}`, outcome: "succeeded", ...fields },
+    `${be.space} ${action.replace("_", " ")}`,
   );
 }

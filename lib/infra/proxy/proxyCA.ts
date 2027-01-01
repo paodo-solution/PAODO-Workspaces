@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { mkdirSync, existsSync, readFileSync, writeFileSync, chmodSync } from "fs";
 import path from "path";
 import { createLogger } from "../logger";
+import { isMcpPrincipal } from "./mcpPrincipal";
 import { PROXY_CA_ROOT } from "./proxyCaPaths";
 import { createKeyFile } from "../security/keyFile";
 
@@ -140,7 +141,7 @@ function ensureProxyHmacKey(caDir: string, strictExisting: boolean): void {
 // An MCP server's identity is signed apart, so a proxy too old to enforce its limits refuses it.
 const signIdentity = (key: Buffer, id: string): string =>
   createHmac("sha256", key)
-    .update(id.startsWith("mcp_") ? `mcp-server:${id}` : id)
+    .update(isMcpPrincipal(id) ? `mcp-server:${id}` : id)
     .digest("hex");
 
 // The proxy secret a workspace's container authenticates with. Unguessable without the host-only
