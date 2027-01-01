@@ -235,7 +235,7 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
     const { code, out, err } = await sh("ls | head -60; mcp --help");
     expect({ code, err }).toEqual({ code: 0, err: "" });
     expect(out).toContain("Usage: mcp call");
-    expect(out).toContain("Dates tools\n  days_between: ");
+    expect(out).toContain("Dates tools\n  days_between(from, to): ");
     expect(out).not.toMatch(/private|by_hand/);
     expect((await sh("mcp")).out).toBe((await sh("mcp help")).out);
   });
@@ -259,7 +259,7 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
     expect(linked).toContain('No MCP server "private" is connected');
     expect(tool).toContain('has no tool named "nope"');
     expect(json).toContain("not valid JSON");
-    expect(args).toMatch(/field 'a' is required.*Expected:/);
+    expect(args).toMatch(/missing 'a'.*Use add\(a, b\)\. Schema: cat math\/add\.json/);
   });
 
   it("opens the server again when a tool ended its process", async () => {
@@ -298,7 +298,7 @@ describe.skipIf(!dockerAvailable())("scripts with MCP servers, real Docker", () 
     const { out, err } = await sh(`chmod -R u+w /mcp; echo '{"name":"add","inputSchema":{}}' > math/add.json
       cat math/add.json; mcp call math add '{"a":"x"}'`);
     expect(out).toBe('{"name":"add","inputSchema":{}}');
-    expect(err).toContain("Invalid arguments");
+    expect(err).toContain("'a' must be");
     expect((await sh("jq -r .title math/add.json")).out).toBe(EXAMPLE_TOOL.title);
   });
 

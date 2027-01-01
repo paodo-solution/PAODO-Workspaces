@@ -98,7 +98,7 @@ describe("runMcpScript", () => {
       const help = await onCommand(["--help"]);
       expect(help.ok).toBe(true);
       expect(help.text).toContain("Usage: mcp call");
-      expect(help.text).toContain(`Dates\n  ${EXAMPLE_TOOL.name}: ${EXAMPLE_TOOL.title}\n`);
+      expect(help.text).toContain(`Dates\n  ${EXAMPLE_TOOL.name}(from, to): ${EXAMPLE_TOOL.title}\n`);
       expect(help.text).toContain("cat /mcp/<server>/<tool>.json");
       expect(help.text).not.toMatch(/Other|evil|by_hand/);
       for (const argv of [[], ["help"], ["-h"]]) expect(await onCommand(argv)).toEqual(help);

@@ -12,6 +12,7 @@ import { SERVER_MOUNT } from "@/lib/infra/docker/mcpServerLauncher";
 import { MCP_TOOL_TIMEOUT_MS } from "@/lib/infra/limits";
 import { createLogger } from "@/lib/infra/logger";
 import { readToolDefinition, type ToolDefinition } from "@/lib/mcpServers/files";
+import { argumentProblems, toolSignature } from "@/lib/mcpServers/signature";
 import { matchesSchema, toolSchemaValidator, tooBigToCheck } from "@/lib/mcpServers/schema";
 import { accessOf, getMcpServer, mcpServerDir, type McpServer } from "@/lib/mcpServers/store";
 
@@ -88,7 +89,7 @@ async function run({ serverId, tool, args }: ToolCall, openSession: () => Promis
   if (!server) throw new ToolCallError("unknown_server", "This MCP server does not exist.");
   const definition = await readToolDefinition(mcpServerDir(serverId), tool);
   if (!definition) throw new ToolCallError("unknown_tool", `"${server.name}" has no tool named "${tool}".`);
-  checkArguments(definition, args);
+  checkArguments(definition, args, server.name);
 
   const session = await openSession().catch((err) => {
     throw openFailure(err, server.name);
@@ -117,7 +118,10 @@ function matches(definition: ToolDefinition, validate: ReturnType<typeof compile
   }
 }
 
-function checkArguments(definition: ToolDefinition, args: unknown): void {
+/** A server's folder in the catalogue, where a script starts, as bash reads it. */
+const shellWord = (name: string): string => (/^\w[\w.-]*$/.test(name) ? name : `'${name.replaceAll("'", `'\\''`)}'`);
+
+function checkArguments(definition: ToolDefinition, args: unknown, server: string): void {
   if (tooBigToCheck(args)) {
     throw new ToolCallError(
       "invalid_arguments",
@@ -128,8 +132,8 @@ function checkArguments(definition: ToolDefinition, args: unknown): void {
   if (matches(definition, validate, args)) return;
   throw new ToolCallError(
     "invalid_arguments",
-    `Invalid arguments for "${definition.name}": ${formatSchemaErrors(validate.errors)}. ` +
-      `Expected: ${JSON.stringify(definition.inputSchema)}`,
+    `${definition.name}: ${argumentProblems(validate.errors)}. Use ${toolSignature(definition)}. ` +
+      `Schema: cat ${shellWord(server)}/${definition.name}.json`,
   );
 }
 

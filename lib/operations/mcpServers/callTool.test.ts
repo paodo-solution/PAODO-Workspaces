@@ -68,8 +68,15 @@ describe("callTool", () => {
 
   it("tells what the arguments should be", async () => {
     await expect(call("days_between", { from: "2026-01-01" })).rejects.toThrow(
-      /field 'to' is required\. Expected: \{"type":"object".*YYYY-MM-DD/,
+      "days_between: missing 'to'. Use days_between(from, to). Schema: cat dates/days_between.json",
     );
+  });
+
+  it("quotes a server name the shell would split", async () => {
+    const { createMcpServer, mcpServerDir } = await import("@/lib/mcpServers/store");
+    const { id } = createMcpServer("Ann's dates");
+    fs.writeFileSync(path.join(mcpServerDir(id), "tools.json"), JSON.stringify({ tools: [EXAMPLE_TOOL] }));
+    await expect(call("days_between", {}, id)).rejects.toThrow(`Schema: cat 'Ann'\\''s dates'/days_between.json`);
   });
 
   it("checks with the tool's current rules, even right after they changed", async () => {
@@ -84,7 +91,7 @@ describe("callTool", () => {
         inputSchema: { ...EXAMPLE_TOOL.inputSchema, required: ["from", "to", "zone"] },
       };
       fs.writeFileSync(file, JSON.stringify({ tools: [stricter] }));
-      await expect(call()).rejects.toThrow(/field 'zone' is required/);
+      await expect(call()).rejects.toThrow(/missing 'zone'/);
     } finally {
       fs.writeFileSync(file, before);
     }
@@ -96,7 +103,7 @@ describe("callTool", () => {
     const refusals = await Promise.all(
       wrong.map((input) => call("days_between", input).catch((err: Error) => err.message)),
     );
-    expect(refusals.map((text) => /field '(\w+)' is required/.exec(String(text))?.[1])).toEqual(["to", "from", "to"]);
+    expect(refusals.map((text) => /missing '(\w+)'/.exec(String(text))?.[1])).toEqual(["to", "from", "to"]);
   });
 
   it("passes the tool's own error on, without where its files are", async () => {

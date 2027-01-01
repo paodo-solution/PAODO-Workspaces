@@ -52,14 +52,14 @@ it("gives the tool, and each linked server's instructions and titles alone", () 
   expect(mcpToolset("linked", sandboxes).map((tool) => tool.name)).toEqual(["mcp_terminal"]);
   expect(promptOf("linked")).toBe(
     "# Connected MCP servers (mcp_terminal)\n\n## Dates\nUse it for dates.\n" +
-      "- days_between: Days between two dates\n\n## Empty",
+      "- days_between(from, to): Days between two dates\n\n## Empty",
   );
 });
 
 it("cuts what was written by hand past the caps, and survives a broken file", () => {
   write(dates, "i".repeat(5_000), [{ ...EXAMPLE_TOOL, title: `two\nlines ${"t".repeat(200)}` }]);
   const long = promptOf("linked")!;
-  expect(long).toContain(`${"i".repeat(4_000)}…\n- days_between: two lines ttt`);
+  expect(long).toContain(`${"i".repeat(4_000)}…\n- days_between(from, to): two lines ttt`);
   expect(long.length).toBeLessThan(4_300);
   fs.writeFileSync(path.join(dirOf(dates), "tools.json"), "{");
   expect(promptOf("linked")).not.toContain("days_between");

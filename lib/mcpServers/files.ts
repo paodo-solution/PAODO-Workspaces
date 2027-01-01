@@ -4,6 +4,7 @@ import path from "path";
 import { AppError } from "../errors/appError";
 import { readFile, writeFile } from "../files/rootedFs";
 import { MAX_INSTRUCTIONS_LENGTH, MAX_TITLE_LENGTH, RUN_FILE, SERVER_FILE, TOOL_NAME, TOOLS_FILE } from "./layout";
+import { toolSignature } from "./signature";
 
 const toJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -115,8 +116,8 @@ export async function readToolDefinition(dir: string, name: string): Promise<Too
 
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text);
 
-// What every connected agent's system prompt carries of a server: its instructions and its tools' titles. Saving
-// caps both, so only files written by hand are cut here.
+// What every connected agent's system prompt carries of a server: its instructions, its tools' arguments and titles.
+// Saving caps instructions and titles, so only files written by hand have them cut here.
 export function formatServerForPrompt(name: string, dir: string): string {
   const { instructions } = readJsonFileSync(dir, SERVER_FILE) ?? {};
   const tools = completeTools(readJsonFileSync(dir, TOOLS_FILE));
@@ -125,7 +126,9 @@ export function formatServerForPrompt(name: string, dir: string): string {
     ...(typeof instructions === "string" && instructions.trim()
       ? [cut(instructions.trim(), MAX_INSTRUCTIONS_LENGTH)]
       : []),
-    ...tools.map((tool) => `- ${tool.name}: ${cut(tool.title.replace(/\s+/g, " ").trim(), MAX_TITLE_LENGTH)}`),
+    ...tools.map(
+      (tool) => `- ${toolSignature(tool)}: ${cut(tool.title.replace(/\s+/g, " ").trim(), MAX_TITLE_LENGTH)}`,
+    ),
   ].join("\n");
 }
 

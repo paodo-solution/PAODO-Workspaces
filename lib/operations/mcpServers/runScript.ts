@@ -7,6 +7,7 @@ import { MCP_SCRIPT_MAX_CALLS } from "@/lib/infra/limits";
 import { createLogger } from "@/lib/infra/logger";
 import { readToolDefinitions } from "@/lib/mcpServers/files";
 import { normalizeForUniqueness } from "@/lib/mcpServers/name";
+import { toolSignature } from "@/lib/mcpServers/signature";
 import { getMcpServersForWorkspace, mcpServerDir, type McpServer } from "@/lib/mcpServers/store";
 import { callToolWith, ToolCallError } from "./callTool";
 
@@ -32,7 +33,7 @@ async function helpText(servers: McpServer[]): Promise<string> {
   const lists = await Promise.all(
     servers.map(async ({ id, name }) => {
       const tools = await readToolDefinitions(mcpServerDir(id));
-      return [name, ...tools.map((tool) => `  ${tool.name}: ${tool.title}`)].join("\n");
+      return [name, ...tools.map((tool) => `  ${toolSignature(tool)}: ${tool.title}`)].join("\n");
     }),
   );
   return [USAGE, ...lists, `A tool's arguments: cat ${CATALOG_MOUNT}/<server>/<tool>.json`].join("\n\n");
