@@ -98,6 +98,49 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // Layers: agent over operations over infra. These two use the core rule, since a second block with the
+  // @typescript-eslint one would replace the secrets ban above.
+  {
+    files: ["lib/operations/**/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(@/lib|(\\.\\./)*\\.\\.)/agent/tools(/|$)",
+              message: "Operations must not depend on the agent's tools: move what both need to a shared module.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["lib/infra/**/*.ts"],
+    ignores: [
+      "**/*.test.ts",
+      // Already break the rule. Shorten this list, never extend it.
+      "lib/infra/graph/archive.ts",
+      "lib/infra/realtime/eventStream.ts",
+      "lib/infra/schedules/scheduler.ts",
+      "lib/infra/workspaceDeleteDeps.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(@/lib|(\\.\\./)*\\.\\.)/(agent|operations)(/|$)",
+              message: "Infra must not depend on the agent or on operations: pass what it needs as a parameter.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
