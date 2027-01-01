@@ -187,6 +187,30 @@ describe.skipIf(!dockerAvailable())("an MCP server's internet access, real Docke
     expect(JSON.stringify(await call("shell", { command: direct }))).toMatch(/connect|unreachable|timed out/i);
   });
 
+  it("cannot reach the host, even from a network made before it was sealed", async () => {
+    const network = `mcpnet_${id}`;
+    const gateway = () =>
+      docker(["network", "inspect", network, "--format", "{{range .IPAM.Config}}{{.Gateway}}{{end}}"]).trim();
+    await networks.remove(id);
+    docker(["network", "create", "--internal", "--label", "com.paodo.managed=mcp-server-network", network]);
+    expect(gateway()).not.toBe("");
+    const host = `${PROXY}-host`;
+    const listen = "require('net').createServer((s) => s.end('HOST')).listen(39471, '0.0.0.0')";
+    docker(["run", "-d", "--rm", "--name", host, "--network", "host", IMAGE, "node", "-e", listen]);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const probe = (address: string) => `timeout 3 bash -c 'cat < /dev/tcp/${address}/39471' 2>&1; true`;
+      const old = gateway();
+      // Proves the probe works: the unsealed network does reach the host.
+      expect(docker(["run", "--rm", "--network", network, IMAGE, "bash", "-c", probe(old)])).toContain("HOST");
+      await set(only("api.allowed.test"));
+      expect(JSON.stringify(await call("shell", { command: probe(old) }))).not.toContain("HOST");
+      expect(await call("get", ALLOWED)).toMatchObject({ value: { authorized: true } });
+    } finally {
+      docker(["rm", "-f", host]);
+    }
+  });
+
   it("has an identity that opens nothing from another network", async () => {
     await set(only("api.allowed.test"));
     await set({ enabled: true }, other);

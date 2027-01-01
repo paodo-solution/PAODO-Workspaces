@@ -21,7 +21,7 @@ gateway separate. Remaining threats:
 - The UI ingress may add an outer identity layer; the origin still authenticates every request itself, with Basic Auth (`PAODO_AUTH_MODE=basic`) or by verifying the identity provider's signed JWT against its JWKS, issuer and audience (`PAODO_AUTH_MODE=iap`)
 - SSH should use a private or tightly restricted administration path
 - The DNS-direct Caddy gateway exposes only exact method/path combinations for authenticated programmatic API and Workspace MCP access; every other route returns `404`
-- Each workspace container gets its own `--internal` bridge network — no inter-container traffic, and the credproxy sidecar is the only egress path
+- Each workspace container gets its own `--internal` bridge network, as does each MCP server with internet access — no traffic between workspaces, and the credproxy sidecar is the only egress path. Its gateway mode is `isolated` (`lib/infra/docker/sealedNetwork.ts`), so it cannot reach services listening on the host either; a network made without it is rebuilt at its next use
 - Workspace container ports are not published to the host, so a local process cannot become a browser-facing app through the workspace
 
 **Host**

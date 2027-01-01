@@ -4,12 +4,13 @@ import { createLogger } from "../logger";
 import type { IDockerClient } from "./dockerClient";
 import { mcpNetworkName, serverIdFromMcpNetworkName } from "./naming";
 import { connectProxy, CREDENTIAL_PROXY_CONTAINER } from "./proxyNetworkManager";
+import { SEALED_FORMAT, SEALED_NETWORK_ARGS } from "./sealedNetwork";
 
 const log = createLogger("mcpServerNetworks");
 
 const MANAGED_LABEL = "com.paodo.managed=mcp-server-network";
 const DEFAULT_GRACE_MS = 20 * 60 * 1000;
-const INSPECT_FORMAT = "{{.Internal}} {{range .IPAM.Config}}{{.Subnet}},{{end}} {{range .Containers}}{{.Name}},{{end}}";
+const INSPECT_FORMAT = `${SEALED_FORMAT} {{range .IPAM.Config}}{{.Subnet}},{{end}} {{range .Containers}}{{.Name}},{{end}}`;
 
 export interface JoinedNetwork {
   network: string;
@@ -66,23 +67,33 @@ export class McpServerNetworks {
     return this.exclusive(serverId, async () => {
       if (this.users.has(serverId)) return;
       const network = mcpNetworkName(serverId);
-      await this.docker.cmd("network", "disconnect", "-f", network, CREDENTIAL_PROXY_CONTAINER);
-      const rm = await this.docker.cmd("network", "rm", network);
+      const rm = await this.drop(network);
       if (rm.code === 0 || /no such network|not found/i.test(rm.stderr)) this.idleSince.delete(serverId);
       else log.warn({ event: "mcp_network_remove_failed", serverId, stderr: rm.stderr }, "network not removed");
     });
   }
 
+  private async drop(network: string) {
+    await this.docker.cmd("network", "disconnect", "-f", network, CREDENTIAL_PROXY_CONTAINER);
+    return this.docker.cmd("network", "rm", network);
+  }
+
   private async ensure(serverId: string, network: string): Promise<string> {
     let found = await this.inspect(network);
+    // Made before networks were sealed, so no cage of this app is on it: every join comes through here.
+    if (found && !found.sealed) {
+      const rm = await this.drop(network);
+      if (rm.code !== 0) throw new Error(`docker network rm failed while sealing it: ${rm.stderr}`);
+      found = null;
+    }
     if (!found) {
       const labels = ["--label", MANAGED_LABEL, "--label", `com.paodo.mcp-server-id=${serverId}`];
-      const made = await this.docker.cmd("network", "create", "--driver", "bridge", "--internal", ...labels, network);
+      const made = await this.docker.cmd("network", "create", ...SEALED_NETWORK_ARGS, ...labels, network);
       if (made.code !== 0) throw new Error(`docker network create failed: ${made.stderr}`);
       found = await this.inspect(network);
     }
-    // Not internal would be a way around the proxy.
-    if (!found?.internal || !found.subnet) throw new Error(`${network} is not an internal IPv4 network`);
+    // Not sealed would be a way around the proxy.
+    if (!found?.sealed || !found.subnet) throw new Error(`${network} is not a sealed IPv4 network`);
     if (!found.hasProxy) {
       const refused = await connectProxy(this.docker, network);
       if (refused !== null) throw new Error(`the credential proxy could not join ${network}: ${refused}`);
@@ -93,9 +104,9 @@ export class McpServerNetworks {
   private async inspect(network: string) {
     const r = await this.docker.cmd("network", "inspect", network, "--format", INSPECT_FORMAT);
     if (r.code !== 0) return null;
-    const [internal, subnets = "", containers = ""] = r.stdout.split(" ");
+    const [sealed, subnets = "", containers = ""] = r.stdout.split(" ");
     return {
-      internal: internal === "true",
+      sealed: sealed === "true",
       subnet: subnets.split(",").find((subnet) => /^[0-9.]+\/\d+$/.test(subnet)),
       hasProxy: containers.split(",").includes(CREDENTIAL_PROXY_CONTAINER),
     };

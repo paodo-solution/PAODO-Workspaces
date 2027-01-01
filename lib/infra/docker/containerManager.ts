@@ -28,6 +28,7 @@ import { APT_CLEANUP_SCRIPT, APT_KEEP_ARGS, APT_KEEP_PREPARE } from "../../works
 import { captureDebs, installSavedDebs, missingPackages } from "./aptDebsTransfer";
 import { BackgroundTaskManager, type BackgroundTask } from "./backgroundTaskManager";
 import { ProxyNetworkManager } from "./proxyNetworkManager";
+import { SEALED_FORMAT, SEALED_NETWORK_ARGS } from "./sealedNetwork";
 import { capacityProfile } from "../capacityProfile";
 import { runtimeMode } from "../runtimeMode";
 import { assertWorkspacesVolumeConfigured } from "../startupChecks";
@@ -162,27 +163,25 @@ export class ContainerManager implements IContainerManager {
   // as for a running container first seen after an app restart.
   private relayReady = new Map<string, boolean>();
 
-  // Always --internal, whatever the internet setting, so the credproxy sidecar is the only egress path.
-  // Docker can't flip --internal in place, so a non-internal network is deleted and recreated.
+  // Always sealed, whatever the internet setting, so the credproxy sidecar is the only way out.
+  // Docker can't change a network in place, so an unsealed one is deleted and recreated.
   private async ensureNetwork(workspaceId: string): Promise<void> {
     const name = networkName(workspaceId);
-    const inspect = await this.docker.cmd("network", "inspect", name, "--format", "{{.Internal}}");
+    const inspect = await this.docker.cmd("network", "inspect", name, "--format", SEALED_FORMAT);
     if (inspect.code === 0) {
       if (inspect.stdout.trim() === "true") return;
-      log.debug({ workspaceId }, "network is not --internal — recreating as internal");
+      log.debug({ workspaceId }, "network is not sealed — recreating it");
       // After an unclean exit the stopped container or the sidecar can still hold an endpoint, which makes
       // `network rm` fail; force both off first (a no-op when nothing is attached).
       await this.docker.cmd("network", "disconnect", "-f", name, containerName(workspaceId));
       await this.proxy.detach(workspaceId);
       const rm = await this.docker.cmd("network", "rm", name);
-      if (rm.code !== 0) throw new Error(`docker network rm failed while recreating as internal: ${rm.stderr}`);
+      if (rm.code !== 0) throw new Error(`docker network rm failed while sealing it: ${rm.stderr}`);
     }
     const r = await this.docker.cmd(
       "network",
       "create",
-      "--driver",
-      "bridge",
-      "--internal",
+      ...SEALED_NETWORK_ARGS,
       "--label",
       "com.paodo.managed=workspace",
       "--label",

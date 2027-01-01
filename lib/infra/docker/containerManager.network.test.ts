@@ -58,6 +58,8 @@ describe("ContainerManager.ensureNetwork — creation", () => {
     const create = calls.find((c) => c[0] === "network" && c[1] === "create")!;
     expect(create).toBeDefined();
     expect(create).toContain("--internal");
+    expect(create).toContain("com.docker.network.bridge.gateway_mode_ipv4=isolated");
+    expect(create).toContain("com.docker.network.bridge.gateway_mode_ipv6=isolated");
     expect(create).toContain("com.paodo.managed=workspace");
     expect(create).toContain("com.paodo.workspace-id=ws1");
   });

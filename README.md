@@ -57,7 +57,7 @@ environment, wired together for collaboration.
 
 To try PAODO: prebuilt images, nothing to build. To change its code, see [Development](#development).
 
-Requires [Docker](https://docs.docker.com/get-docker/).
+Requires [Docker](https://docs.docker.com/get-docker/) 28 or newer.
 
 ```bash
 mkdir paodo && cd paodo   # PAODO's own folder: compose.yaml and an optional .env live here

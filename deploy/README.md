@@ -7,7 +7,7 @@ the providers that supply those services.
 
 ## 1. Prepare the server
 
-Install [Docker Engine and Docker Compose](https://docs.docker.com/engine/install/),
+Install [Docker Engine 28 or newer and Docker Compose](https://docs.docker.com/engine/install/),
 then restrict inbound access:
 
 - default-deny inbound traffic and allow only your administrative access path;
