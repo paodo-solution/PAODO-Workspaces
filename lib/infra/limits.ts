@@ -143,9 +143,12 @@ export const MCP_TERMINAL_DISK_POLL_MS = 1_000;
 export const MCP_TERMINAL_MAX_REQUEST_BYTES = 256 * 1024;
 /** Everything one terminal may send. A hundred calls with the largest arguments fit; past it, it is a flood. */
 export const MCP_TERMINAL_MAX_STREAM_BYTES = 64 * 1024 * 1024;
+/** Answers written to one terminal but not yet read by it. About 30 of the largest fit; past it, it is a flood. */
+export const MCP_TERMINAL_MAX_PENDING_REPLY_BYTES = 32 * 1024 * 1024;
 /** The script is one argument of `bash -c`, which Linux keeps under 128KB. */
 export const MCP_TERMINAL_MAX_SCRIPT_BYTES = 128 * 1024 - 1;
-/** Stops a script that loops by mistake, whatever the size of the server, so it is not configurable. */
+// Every `mcp` command of a script, help included. Stops one that loops by mistake, whatever the size of the server,
+// so it is not configurable.
 export const MCP_SCRIPT_MAX_CALLS = 500;
 
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----

@@ -81,6 +81,11 @@ class ScriptCalls {
 
   async answer(argv: string[]): Promise<{ ok: boolean; text: string }> {
     try {
+      // Help and invalid commands count too: help reads every connected server's tools.
+      this.count += 1;
+      if (this.count > MCP_SCRIPT_MAX_CALLS) {
+        throw new ToolCallError("too_many_calls", `One script can make ${MCP_SCRIPT_MAX_CALLS} calls at most.`);
+      }
       if (argv.length === 0 || (argv.length === 1 && HELP.has(argv[0]))) {
         return { ok: true, text: await helpText(getMcpServersForWorkspace(this.workspaceId)) };
       }
@@ -97,10 +102,6 @@ class ScriptCalls {
 
   private async call([verb, serverName, tool, json = "{}", ...rest]: string[]): Promise<unknown> {
     if (verb !== "call" || !serverName || !tool || rest.length) throw new ToolCallError("invalid_arguments", USAGE);
-    this.count += 1;
-    if (this.count > MCP_SCRIPT_MAX_CALLS) {
-      throw new ToolCallError("too_many_calls", `One script can make ${MCP_SCRIPT_MAX_CALLS} calls at most.`);
-    }
     const server = this.linkedServer(serverName);
     return callToolWith({ serverId: server.id, tool, args: parseArguments(json) }, () => this.session(server.id), {
       workspaceId: this.workspaceId,

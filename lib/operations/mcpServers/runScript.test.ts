@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalRun } from "@/lib/infra/docker/mcpTerminalSandbox";
+import { MCP_SCRIPT_MAX_CALLS } from "@/lib/infra/limits";
 import { EXAMPLE_TOOL } from "@/lib/mcpServers/requirements";
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-run-script-test-"));
@@ -106,6 +107,17 @@ describe("runMcpScript", () => {
       expect((await onCommand(["--help"])).text).not.toContain("Dates");
     });
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it("counts every command against one budget: help, invalid ones and calls", async () => {
+    await play(async ({ onCommand }) => {
+      const spent = [["--help"], ["list"], CALL];
+      for (let i = 0; i < MCP_SCRIPT_MAX_CALLS; i++) {
+        expect((await onCommand(spent[i % spent.length])).text).not.toContain("at most");
+      }
+      const refusal = { ok: false, text: `Error: One script can make ${MCP_SCRIPT_MAX_CALLS} calls at most.` };
+      for (const argv of [[], ...spent]) expect(await onCommand(argv)).toEqual(refusal);
+    });
   });
 
   it("answers any other command with how to write one", async () => {

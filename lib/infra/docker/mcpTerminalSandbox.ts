@@ -9,6 +9,7 @@ import {
   MCP_TERMINAL_CPUS,
   MCP_TERMINAL_DISK_POLL_MS,
   MCP_TERMINAL_KILL_AFTER_MS,
+  MCP_TERMINAL_MAX_PENDING_REPLY_BYTES,
   MCP_TERMINAL_MAX_REQUEST_BYTES,
   MCP_TERMINAL_MAX_SCRIPT_BYTES,
   MCP_TERMINAL_MAX_STREAM_BYTES,
@@ -185,17 +186,28 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
     const totals = { stdout: 0, stderr: 0 };
     let received = 0;
     let unanswered = 0;
+    let pendingReplyBytes = 0;
     let exited = false;
     let flooded = false;
     const stopFlood = () => {
       if (flooded) return;
       flooded = true;
       proc.kill("SIGKILL");
-      log.warn({ event: "mcp_terminal_flood", outcome: "cage_stopped", workspaceId, received }, "message flood");
+      const details = { workspaceId, received, unanswered, pendingReplyBytes };
+      log.warn({ event: "mcp_terminal_flood", outcome: "cage_stopped", ...details }, "message flood");
     };
 
-    const tell = (message: TerminalStart | TerminalReply, onSent?: () => void) =>
-      proc.stdin.write(messageLine(message), onSent);
+    // A terminal that stops reading leaves its answers in the app's memory, so they are bounded in bytes too.
+    const answer = (reply: TerminalReply) => {
+      if (flooded) return;
+      const line = Buffer.from(messageLine(reply));
+      pendingReplyBytes += line.length;
+      if (pendingReplyBytes > MCP_TERMINAL_MAX_PENDING_REPLY_BYTES) return stopFlood();
+      proc.stdin.write(line, () => {
+        pendingReplyBytes -= line.length;
+        unanswered--;
+      });
+    };
     const receive = (line: string) => {
       if (flooded) return;
       const message = parseCageMessage(line);
@@ -209,7 +221,7 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
         // Each honest command is a process waiting for its answer, so there are never more than the cage may run.
         if (++unanswered > MCP_TERMINAL_PIDS) return stopFlood();
         const { id } = message;
-        void onCommand(asTextArray(message.argv)).then((reply) => tell({ id, ...reply }, () => unanswered--));
+        void onCommand(asTextArray(message.argv)).then((reply) => answer({ id, ...reply }));
       }
     };
     const onLineError = (err: unknown) =>
@@ -222,7 +234,7 @@ export class McpTerminalSandbox implements IMcpTerminalSandbox {
     });
     proc.stderr.on("data", (chunk: Buffer) => clientStderr.push(chunk));
     for (const stream of [proc.stdin, proc.stdout, proc.stderr]) stream.on("error", () => {});
-    tell({ script, catalog });
+    proc.stdin.write(messageLine({ script, catalog } satisfies TerminalStart));
 
     const remove = () => this.removeCage(name, workspaceId);
     const end = await superviseCage(proc, {
