@@ -2,10 +2,11 @@
 // the server registry.
 import { mintConnectionId } from "../connections/ids";
 import { atomicSaveJson, readJsonList } from "../infra/jsonPersist";
-import { createLogger } from "../infra/logger";
+import { createAuditLogger, createLogger } from "../infra/logger";
 import { mcpServerConnectionsFile } from "../infra/paths";
 
 const log = createLogger("mcpServerConnections");
+const audit = createAuditLogger("mcpServerConnections");
 
 export interface McpServerConnection {
   id: string;
@@ -30,6 +31,11 @@ export function connectMcpServer(link: Omit<McpServerConnection, "id">): McpServ
   );
   const connection = { ...link, id: connections[index]?.id ?? mintConnectionId("mcp") };
   atomicSaveJson(CONNECTIONS_FILE, index === -1 ? [...connections, connection] : connections.with(index, connection));
+  // Moving a link in the graph gives no new access.
+  if (index === -1) {
+    const { mcpServerId, workspaceId } = connection;
+    audit.info({ event: "mcp_server_connected", mcpServerId, workspaceId }, "MCP server connected");
+  }
   return connection;
 }
 
@@ -39,6 +45,9 @@ function removeWhere(matches: (connection: McpServerConnection) => boolean): boo
   const kept = connections.filter((connection) => !matches(connection));
   if (kept.length === connections.length) return false;
   atomicSaveJson(CONNECTIONS_FILE, kept);
+  for (const { mcpServerId, workspaceId } of connections.filter(matches)) {
+    audit.info({ event: "mcp_server_disconnected", mcpServerId, workspaceId }, "MCP server disconnected");
+  }
   return true;
 }
 

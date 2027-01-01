@@ -5,6 +5,12 @@ import path from "path";
 import { NextRequest } from "next/server";
 import { initWorkspaceSecretVault } from "@/lib/infra/security/workspaceSecretVaultInit";
 
+const audited = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/infra/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/infra/logger")>()),
+  createAuditLogger: () => ({ info: audited, warn: audited, error: audited }),
+}));
+
 const VAULT = path.join(process.env.PAODO_WORKSPACE_SECRET_VAULT_ROOT!, "vault.json");
 const POLICY = path.join(process.env.PAODO_PROXY_CA_ROOT!, "internet-access.json");
 
@@ -57,6 +63,22 @@ describe("internet access", () => {
     await patch({ enabled: false });
     expect(policy()).toBeUndefined();
     expect(access.readMcpServerAccess(id)).toMatchObject({ enabled: false, allowedDomains: ["api.x.com"] });
+  });
+
+  it("audits a change, and nothing when it is refused", async () => {
+    audited.mockClear();
+    await patch({ enabled: "yes" });
+    expect(audited).not.toHaveBeenCalled();
+    await patch({ enabled: true, domainRestriction: true, allowedDomains: ["api.x.com"] });
+    expect(audited).toHaveBeenCalledExactlyOnceWith(
+      {
+        event: "mcp_server_access_changed",
+        mcpServerId: id,
+        internetAccess: true,
+        domainAllowlist: { restricted: true, domains: ["api.x.com"] },
+      },
+      expect.any(String),
+    );
   });
 
   it("changes nothing when one value is refused", async () => {

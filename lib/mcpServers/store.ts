@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { removeTree } from "../infra/archive/core";
 import { atomicSaveJson, readJsonList } from "../infra/jsonPersist";
-import { createLogger } from "../infra/logger";
+import { createAuditLogger } from "../infra/logger";
 import { mcpServersContentDir, mcpServersRegistryFile } from "../infra/paths";
 import { isDomainAllowlist } from "../workspace/domain";
 import type { DomainAllowlist } from "../workspace/types";
@@ -12,7 +12,7 @@ import { disconnectMcpServer, listMcpServerConnections } from "./connections";
 import { writeInitialFiles } from "./files";
 import { McpServerNameError, normalizeForUniqueness, validateMcpServerName } from "./name";
 
-const log = createLogger("mcpServerStore");
+const audit = createAuditLogger("mcpServerStore");
 
 export interface McpServer {
   id: string;
@@ -95,7 +95,7 @@ export function createMcpServer(rawName: string): McpServer {
     fs.rmSync(dir, { recursive: true, force: true });
     throw err;
   }
-  log.info({ id: server.id, name }, "created MCP server");
+  audit.info({ event: "mcp_server_created", mcpServerId: server.id, name }, "MCP server created");
   return server;
 }
 
@@ -120,6 +120,6 @@ export async function deleteMcpServer(id: string): Promise<boolean> {
     REGISTRY_FILE,
     listMcpServers().filter((server) => server.id !== id),
   );
-  log.info({ id }, "deleted MCP server");
+  audit.info({ event: "mcp_server_deleted", mcpServerId: id }, "MCP server deleted");
   return true;
 }

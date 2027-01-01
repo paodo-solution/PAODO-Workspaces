@@ -1,6 +1,6 @@
 // An MCP server's internet access, allowed domains and secrets: the workspaces' rules, on the server's own proxy
 // principal. The workspace that calls a tool lends it nothing.
-import { createLogger } from "@/lib/infra/logger";
+import { createAuditLogger, createLogger } from "@/lib/infra/logger";
 import {
   deleteInternetAccessPolicy,
   setInternetAccessPolicy,
@@ -24,6 +24,7 @@ import {
 import { listSecrets, storeSecret, validateSecret, type ThirdPartySecret } from "@/lib/operations/secrets";
 
 const log = createLogger("mcpServerAccess");
+const audit = createAuditLogger("mcpServerAccess");
 
 /** The wire names of a workspace's internet-access route, so both pages share one client. */
 export interface AccessView {
@@ -75,7 +76,7 @@ export function updateMcpServerAccess(id: string, input: Record<string, unknown>
     saveMcpServerAccess(id, previous);
     throw err;
   }
-  log.info({ event: "mcp_server_access_changed", mcpServerId: id, ...next }, "MCP server internet access changed");
+  audit.info({ event: "mcp_server_access_changed", mcpServerId: id, ...next }, "MCP server internet access changed");
   return {
     ok: true,
     mcpServerId: id,

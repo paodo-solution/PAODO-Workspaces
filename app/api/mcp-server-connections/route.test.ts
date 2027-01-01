@@ -8,6 +8,11 @@ import { NextRequest } from "next/server";
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-links-test-"));
 afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
+const audited = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/infra/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/infra/logger")>()),
+  createAuditLogger: () => ({ info: audited, warn: audited, error: audited }),
+}));
 vi.mock("@/lib/infra/services", () => ({
   getStore: () => ({ getWorkspace: (id: string) => (id.startsWith("ws-") ? { id } : undefined) }),
 }));
@@ -20,6 +25,7 @@ beforeEach(async () => {
   fs.mkdirSync(ROOT, { recursive: true });
   vi.stubEnv("WORKSPACES_ROOT", ROOT);
   vi.resetModules();
+  audited.mockClear();
   [route, servers] = await Promise.all([import("./route"), import("@/lib/mcpServers/store")]);
 });
 
@@ -29,7 +35,32 @@ const list = async () => (await route.GET(request("GET"))).json();
 const connect = (body: unknown) => route.POST(request("POST", body));
 const disconnect = (connectionId: unknown) => route.DELETE(request("DELETE", { connectionId }));
 
+const auditTrail = () => audited.mock.calls.map(([{ event, workspaceId }]) => [event, workspaceId].join(" ").trim());
+
 describe("MCP server links", () => {
+  it("audits who gained and lost access, not a link moved or already gone", async () => {
+    const { id: mcpServerId } = servers.createMcpServer("crm");
+    const { id } = await (await connect({ mcpServerId, workspaceId: "ws-1" })).json();
+    expect(audited).toHaveBeenLastCalledWith(
+      { event: "mcp_server_connected", mcpServerId, workspaceId: "ws-1" },
+      expect.any(String),
+    );
+    await connect({ mcpServerId, workspaceId: "ws-1", sourceHandle: "mcp-server-top" });
+    await disconnect(id);
+    await disconnect(id);
+    await connect({ mcpServerId, workspaceId: "ws-2" });
+    await connect({ mcpServerId: "nope", workspaceId: "ws-2" });
+    await servers.deleteMcpServer(mcpServerId);
+    expect(auditTrail()).toEqual([
+      "mcp_server_created",
+      "mcp_server_connected ws-1",
+      "mcp_server_disconnected ws-1",
+      "mcp_server_connected ws-2",
+      "mcp_server_disconnected ws-2",
+      "mcp_server_deleted",
+    ]);
+  });
+
   it("links one server to several workspaces, and keeps one link per pair", async () => {
     const { id: mcpServerId } = servers.createMcpServer("crm");
     const first = await (await connect({ mcpServerId, workspaceId: "ws-1", targetHandle: null })).json();
