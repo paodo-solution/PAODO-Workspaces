@@ -1,5 +1,5 @@
 // Domain allowlist section of InternetAccessBlock, shown only while internet access is on. The saved state
-// comes from useWorkspaceInternetAccess; only the domain being typed is local.
+// comes from useInternetAccess; only the domain being typed is local.
 "use client";
 
 import { useState } from "react";

@@ -9,5 +9,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const drive = requireDrive(id, req);
   if (drive instanceof NextResponse) return drive;
-  return getFileTree(req, { dir: driveContentDir(id), logContext: { driveId: id, route: "drive-files" } });
+  return getFileTree(req, {
+    space: "drive",
+    dir: driveContentDir(id),
+    logContext: { driveId: id, route: "drive-files" },
+  });
 }

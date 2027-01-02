@@ -16,7 +16,8 @@ interface DomainRow {
 let nextRowId = 0;
 const blankRow = (): DomainRow => ({ id: nextRowId++, value: "" });
 
-export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowlist: DomainAllowlist }) {
+/** `apiBase` is the route of the workspace or MCP server that holds the secrets. */
+export default function EnvVarsBlock({ apiBase, allowlist }: { apiBase: string; allowlist: DomainAllowlist }) {
   const [secrets, setSecrets] = useState<ThirdPartySecret[]>([]);
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
@@ -26,11 +27,11 @@ export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowl
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/workspaces/${wsId}/env-vars`)
+    fetch(`${apiBase}/env-vars`)
       .then((r) => r.json())
       .then((d: ThirdPartySecret[]) => setSecrets(d))
       .catch(() => {});
-  }, [wsId]);
+  }, [apiBase]);
 
   const resetForm = () => {
     setName("");
@@ -56,7 +57,7 @@ export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowl
     setError(null);
     setAdding(true);
     try {
-      const res = await fetch(`/api/workspaces/${wsId}/env-vars`, {
+      const res = await fetch(`${apiBase}/env-vars`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim(), value: value.trim(), domains: trimmedDomains }),
@@ -68,7 +69,7 @@ export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowl
       }
       resetForm();
       setShowForm(false);
-      const updated = (await fetch(`/api/workspaces/${wsId}/env-vars`).then((r) => r.json())) as ThirdPartySecret[];
+      const updated = (await fetch(`${apiBase}/env-vars`).then((r) => r.json())) as ThirdPartySecret[];
       setSecrets(updated);
     } finally {
       setAdding(false);
@@ -78,7 +79,7 @@ export default function EnvVarsBlock({ wsId, allowlist }: { wsId: string; allowl
   const hasMismatch = secrets.some((s) => blockedHosts(s.domains, allowlist).length > 0);
 
   const remove = async (secretName: string) => {
-    await fetch(`/api/workspaces/${wsId}/env-vars/${encodeURIComponent(secretName)}`, { method: "DELETE" });
+    await fetch(`${apiBase}/env-vars/${encodeURIComponent(secretName)}`, { method: "DELETE" });
     setSecrets((prev) => prev.filter((s) => s.name !== secretName));
   };
 

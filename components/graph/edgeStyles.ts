@@ -1,7 +1,7 @@
 // How the two edge kinds are drawn. Shared by the loader (rebuilding saved edges) and the
 // connection rules (drawing a new one), so a restyle never leaves the two disagreeing.
 import { MarkerType } from "@xyflow/react";
-import { DRIVE_KIND } from "./types";
+import type { ResourceKind } from "./types";
 
 const EDGE_COLOR = "var(--color-text-3)";
 
@@ -12,8 +12,9 @@ export const EDGE_STYLE = {
   markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLOR },
 };
 
-export const DRIVE_EDGE_STYLE = {
+/** A resource link: dashed, with no arrow since nothing is called along it. */
+export const resourceEdgeStyle = (kind: ResourceKind) => ({
   type: "floating" as const,
   style: { stroke: EDGE_COLOR, strokeWidth: 1.5, strokeDasharray: "5 4" },
-  data: { kind: DRIVE_KIND as typeof DRIVE_KIND },
-};
+  data: { kind },
+});

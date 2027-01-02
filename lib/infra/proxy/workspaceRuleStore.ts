@@ -25,10 +25,10 @@ export class WorkspaceRuleStore {
   }
 
   // Rules apply only if the secret matches the id; a wrong secret gets none, so nothing is substituted
-  // (fails closed).
-  resolve(auth: ProxyAuth | null): DomainRule[] {
+  // (fails closed). `principal` is who that identity stands for, when it is not the id itself (mcpProxyIdentity.ts).
+  resolve(auth: ProxyAuth | null, principal = auth?.wsId ?? ""): DomainRule[] {
     if (auth && verifyProxySecret(auth.wsId, auth.secret)) {
-      return this.rules.get(auth.wsId) ?? [];
+      return this.rules.get(principal) ?? [];
     }
     const wsId = auth?.wsId ?? "";
     if (this.rules.has(wsId)) {

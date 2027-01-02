@@ -39,19 +39,19 @@ export interface FileViewerHandle {
 }
 
 interface Props {
-  workspaceId: string;
   filePath: string | null;
   onClose: () => void;
   onSelfWrite?: (path: string) => void;
-  /** API base for file routes. Defaults to the workspace path; drives pass /api/drives/<id>. */
-  apiBase?: string;
+  /** The files' owner, like /api/workspaces/<id>. */
+  apiBase: string;
+  /** Only shows the file: no save, no delete, and always one file open, so nothing to close. */
+  readOnly?: boolean;
 }
 
 const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
-  { workspaceId, filePath, onClose, onSelfWrite, apiBase },
+  { filePath, onClose, onSelfWrite, apiBase, readOnly = false },
   ref,
 ) {
-  const base = apiBase ?? `/api/workspaces/${workspaceId}`;
   const {
     fileType,
     content,
@@ -70,7 +70,7 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
     notifyFileMoveStarted,
     notifyFileMoveCancelled,
     notifyFileMoved,
-  } = useFileContent(workspaceId, filePath, { onClose, onSelfWrite, apiBase: base });
+  } = useFileContent(filePath, { onClose, onSelfWrite, apiBase });
 
   // Markdown files can toggle a rendered preview; all other files are source-only.
   const isMarkdown = /\.(md|markdown)$/i.test(filePath ?? "");
@@ -100,9 +100,9 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
   }
 
   const displayPath = filePath ? filePath.split("/").slice(-3).join("/") : "";
-  const rawUrl = filePath ? `${base}/files/content?path=${encodeURIComponent(filePath)}&raw=1` : "";
+  const rawUrl = filePath ? `${apiBase}/files/content?path=${encodeURIComponent(filePath)}&raw=1` : "";
 
-  const closeBtn = (
+  const closeBtn = !readOnly && (
     <button className="iconbtn" onClick={onClose} title="Close viewer" aria-label="Close viewer">
       <CloseIcon />
     </button>
@@ -111,7 +111,7 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
   if (!filePath) {
     return (
       <div className="flex flex-col min-h-0 flex-1">
-        <div className="flex items-center gap-2.5 px-4 min-h-[44px] border-b border-border bg-bg flex-shrink-0">
+        <div className="panel-bar gap-2.5 px-4 bg-bg">
           <span className="font-mono text-ms text-text-3 flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
             No file open
           </span>
@@ -126,7 +126,7 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
-      <div className="flex items-center gap-2.5 px-4 min-h-[44px] border-b border-border bg-bg flex-shrink-0">
+      <div className="panel-bar gap-2.5 px-4 bg-bg">
         <span className="font-mono text-ms text-text-2 flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
           {displayPath}
         </span>
@@ -141,7 +141,7 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
                 {showPreview ? "Code" : "Preview"}
               </button>
             )}
-            {fileType === "text" && (
+            {!readOnly && fileType === "text" && (
               <button
                 className="btn btn-sm btn-primary"
                 onClick={handleSave}
@@ -151,10 +151,12 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
                 {saving ? "Saving…" : moving ? "Moving…" : "Save"}
               </button>
             )}
-            <button className="btn btn-sm text-danger" onClick={handleDelete} disabled={deleting || saving || moving}>
-              {deleting && <Spinner />}
-              {deleting ? "Deleting…" : "Delete"}
-            </button>
+            {!readOnly && (
+              <button className="btn btn-sm text-danger" onClick={handleDelete} disabled={deleting || saving || moving}>
+                {deleting && <Spinner />}
+                {deleting ? "Deleting…" : "Delete"}
+              </button>
+            )}
           </>
         )}
         {closeBtn}
@@ -186,7 +188,7 @@ const FileViewer = forwardRef<FileViewerHandle, Props>(function FileViewer(
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{draft ?? ""}</ReactMarkdown>
             </div>
           ) : (
-            <CodeMirrorEditor value={draft} onChange={setDraft} filePath={filePath} />
+            <CodeMirrorEditor value={draft} onChange={setDraft} filePath={filePath} readOnly={readOnly} />
           )}
         </div>
       )}

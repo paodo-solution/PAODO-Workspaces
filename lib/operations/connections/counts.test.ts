@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { driveConnectionCounts, workspaceConnectionCounts, type ConnectionCountDeps } from "./counts";
+import {
+  driveConnectionCounts,
+  mcpServerConnectionCounts,
+  workspaceConnectionCounts,
+  type ConnectionCountDeps,
+} from "./counts";
 import type { GraphEdge } from "@/lib/agent/graph";
 import type { DriveConnection } from "@/lib/drives/store";
 
@@ -16,7 +21,9 @@ function edge(id: string, source: string, target: string): GraphEdge {
 function deps(overrides: Partial<ConnectionCountDeps> = {}): ConnectionCountDeps {
   return {
     drivesForWorkspace: () => [],
+    mcpServersForWorkspace: () => [],
     connections: () => [],
+    mcpLinks: () => [],
     edges: () => [],
     workspaceExists: (workspaceId) => LIVE.has(workspaceId),
     ...overrides,
@@ -25,7 +32,12 @@ function deps(overrides: Partial<ConnectionCountDeps> = {}): ConnectionCountDeps
 
 describe("a workspace's connection counts", () => {
   it("reports zero for a workspace nothing is connected to", () => {
-    expect(workspaceConnectionCounts("ws-1", deps())).toEqual({ drives: 0, callers: 0, callees: 0 });
+    expect(workspaceConnectionCounts("ws-1", deps())).toEqual({
+      drives: 0,
+      mcpServers: 0,
+      callers: 0,
+      callees: 0,
+    });
   });
 
   it("counts the drives the store says this workspace can address", () => {
@@ -37,11 +49,21 @@ describe("a workspace's connection counts", () => {
     expect(counts.drives).toBe(2);
   });
 
+  it("counts the MCP servers whose tools this workspace can call", () => {
+    const counts = workspaceConnectionCounts(
+      "ws-1",
+      deps({ mcpServersForWorkspace: (id) => (id === "ws-1" ? [{}] : []) }),
+    );
+
+    expect(counts.mcpServers).toBe(1);
+  });
+
   it("separates who may call this workspace from who it may call", () => {
     const edges = [edge("e-1", "ws-2", "ws-1"), edge("e-2", "ws-1", "ws-3")];
 
     expect(workspaceConnectionCounts("ws-1", deps({ edges: () => edges }))).toEqual({
       drives: 0,
+      mcpServers: 0,
       callers: 1,
       callees: 1,
     });
@@ -54,6 +76,7 @@ describe("a workspace's connection counts", () => {
 
     expect(workspaceConnectionCounts("ws-2", deps({ edges: () => edges }))).toEqual({
       drives: 0,
+      mcpServers: 0,
       callers: 1,
       callees: 0,
     });
@@ -91,5 +114,18 @@ describe("a drive's connection counts", () => {
     const connections = [link("c-1", "dr-1", "ws-deleted")];
 
     expect(driveConnectionCounts("dr-1", deps({ connections: () => connections })).workspaces).toBe(0);
+  });
+});
+
+describe("an MCP server's connection counts", () => {
+  it("counts the workspaces that still exist", () => {
+    const mcpLinks = ["ws-1", "ws-deleted"].map((workspaceId) => ({
+      id: `mcp_${workspaceId}`,
+      mcpServerId: "mcp-1",
+      workspaceId,
+    }));
+
+    expect(mcpServerConnectionCounts("mcp-1", deps({ mcpLinks: () => mcpLinks }))).toEqual({ workspaces: 1 });
+    expect(mcpServerConnectionCounts("mcp-2", deps({ mcpLinks: () => mcpLinks }))).toEqual({ workspaces: 0 });
   });
 });

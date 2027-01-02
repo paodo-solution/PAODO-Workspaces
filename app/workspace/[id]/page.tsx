@@ -3,8 +3,6 @@
 "use client";
 
 import { use, useState, useEffect, useCallback, useRef, Suspense, lazy } from "react";
-import PaodoLogo from "@/components/shared/PaodoLogo";
-import Link from "next/link";
 import FileViewerLoading from "@/components/workspace/FileViewerLoading";
 import { AsyncState } from "@/components/shared/AsyncState";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
@@ -19,6 +17,7 @@ import ConsolePanel from "@/components/workspace/ConsolePanel";
 import HistoryPanel from "@/components/workspace/HistoryPanel";
 import SchedulePanel from "@/components/workspace/SchedulePanel";
 import BackgroundTasksIndicator from "@/components/workspace/BackgroundTasksIndicator";
+import ContextBar from "@/components/layout/ContextBar";
 import TopBar from "@/components/layout/TopBar";
 import { useWorkspaceSocket } from "@/lib/client/hooks/useWorkspaceSocket";
 import { useWorkspaceDetails } from "@/lib/client/hooks/useWorkspaceDetails";
@@ -147,36 +146,19 @@ function WorkspacePageInner({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="flex flex-col h-screen bg-bg overflow-hidden">
-      <TopBar
-        left={
-          <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              title="Back to workspaces"
-              className="w-[34px] h-[34px] rounded-[10px] overflow-hidden flex-shrink-0 inline-flex items-center justify-center bg-gradient-to-br from-primary to-primary-2 border-0 p-0 cursor-pointer"
-            >
-              <PaodoLogo className="block w-full h-full pointer-events-none" />
-            </Link>
-            <span className="font-semibold tracking-[-0.01em] text-lg leading-none inline-flex items-center">
-              PAODO Workspace agents
-            </span>
-          </div>
-        }
-        right={
-          <div className="flex items-center gap-2">
-            <BackgroundTasksIndicator workspaceId={id} poke={taskPoke} />
-            <SchedulePanel workspaceId={id} />
-            <HistoryPanel
-              workspaceId={id}
-              refreshKey={treeRefreshKey}
-              onRestored={() => {
-                setTreeRefreshKey((k) => k + 1);
-                if (selectedFile) viewerRef.current?.notifyFilesChanged([selectedFile]);
-              }}
-            />
-          </div>
-        }
-      />
+      <TopBar />
+      <ContextBar section="Workspaces" name={workspaceName}>
+        <BackgroundTasksIndicator workspaceId={id} poke={taskPoke} />
+        <SchedulePanel workspaceId={id} />
+        <HistoryPanel
+          workspaceId={id}
+          refreshKey={treeRefreshKey}
+          onRestored={() => {
+            setTreeRefreshKey((k) => k + 1);
+            if (selectedFile) viewerRef.current?.notifyFilesChanged([selectedFile]);
+          }}
+        />
+      </ContextBar>
 
       <div className="flex flex-1 min-h-0" ref={containerRef}>
         {isDragging && <div style={{ position: "fixed", inset: 0, zIndex: 9999 }} />}
@@ -212,7 +194,7 @@ function WorkspacePageInner({ params }: { params: Promise<{ id: string }> }) {
               <ErrorBoundary
                 fallback={
                   <div className="flex flex-col flex-1 min-h-0">
-                    <div className="min-h-[44px] border-b border-border bg-bg" />
+                    <div className="panel-bar bg-bg" />
                     <AsyncState
                       loading={false}
                       error
@@ -226,14 +208,14 @@ function WorkspacePageInner({ params }: { params: Promise<{ id: string }> }) {
                 <Suspense
                   fallback={
                     <div className="flex flex-col flex-1 min-h-0">
-                      <div className="min-h-[44px] border-b border-border bg-bg" />
+                      <div className="panel-bar bg-bg" />
                       <FileViewerLoading />
                     </div>
                   }
                 >
                   <FileViewer
                     ref={viewerRef}
-                    workspaceId={id}
+                    apiBase={`/api/workspaces/${id}`}
                     filePath={selectedFile}
                     onClose={() => setViewerOpen(false)}
                     onSelfWrite={(path) => sendMessage({ type: "self_write", path })}

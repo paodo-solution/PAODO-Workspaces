@@ -6,6 +6,7 @@ import { randomUUID } from "crypto";
 import path from "path";
 import { createLogger, exitAfterLogs } from "../logger";
 import { envArgs, type IDockerClient } from "./dockerClient";
+import { dockerVersionProblem } from "./engineVersion";
 import { ImageManager, HASH_LABEL } from "./imageManager";
 import type { IContainerManager, OutputSink } from "../interfaces";
 import {
@@ -28,6 +29,7 @@ import { APT_CLEANUP_SCRIPT, APT_KEEP_ARGS, APT_KEEP_PREPARE } from "../../works
 import { captureDebs, installSavedDebs, missingPackages } from "./aptDebsTransfer";
 import { BackgroundTaskManager, type BackgroundTask } from "./backgroundTaskManager";
 import { ProxyNetworkManager } from "./proxyNetworkManager";
+import { SEALED_FORMAT, SEALED_NETWORK_ARGS } from "./sealedNetwork";
 import { capacityProfile } from "../capacityProfile";
 import { runtimeMode } from "../runtimeMode";
 import { assertWorkspacesVolumeConfigured } from "../startupChecks";
@@ -162,27 +164,25 @@ export class ContainerManager implements IContainerManager {
   // as for a running container first seen after an app restart.
   private relayReady = new Map<string, boolean>();
 
-  // Always --internal, whatever the internet setting, so the credproxy sidecar is the only egress path.
-  // Docker can't flip --internal in place, so a non-internal network is deleted and recreated.
+  // Always sealed, whatever the internet setting, so the credproxy sidecar is the only way out.
+  // Docker can't change a network in place, so an unsealed one is deleted and recreated.
   private async ensureNetwork(workspaceId: string): Promise<void> {
     const name = networkName(workspaceId);
-    const inspect = await this.docker.cmd("network", "inspect", name, "--format", "{{.Internal}}");
+    const inspect = await this.docker.cmd("network", "inspect", name, "--format", SEALED_FORMAT);
     if (inspect.code === 0) {
       if (inspect.stdout.trim() === "true") return;
-      log.debug({ workspaceId }, "network is not --internal — recreating as internal");
+      log.debug({ workspaceId }, "network is not sealed — recreating it");
       // After an unclean exit the stopped container or the sidecar can still hold an endpoint, which makes
       // `network rm` fail; force both off first (a no-op when nothing is attached).
       await this.docker.cmd("network", "disconnect", "-f", name, containerName(workspaceId));
       await this.proxy.detach(workspaceId);
       const rm = await this.docker.cmd("network", "rm", name);
-      if (rm.code !== 0) throw new Error(`docker network rm failed while recreating as internal: ${rm.stderr}`);
+      if (rm.code !== 0) throw new Error(`docker network rm failed while sealing it: ${rm.stderr}`);
     }
     const r = await this.docker.cmd(
       "network",
       "create",
-      "--driver",
-      "bridge",
-      "--internal",
+      ...SEALED_NETWORK_ARGS,
       "--label",
       "com.paodo.managed=workspace",
       "--label",
@@ -1194,13 +1194,24 @@ export class ContainerManager implements IContainerManager {
   }
 
   async assertDockerAvailable(): Promise<void> {
-    const r = await this.docker.cmd("info");
+    const r = await this.docker.cmd("info", "--format", "{{.ServerVersion}}");
     if (r.code !== 0) {
       log.fatal(
         { event: "startup_docker_unavailable", outcome: "process_exit", stderr: r.stderr },
         "Docker is not available. Make sure Docker is running before starting the server.",
       );
       exitAfterLogs(1);
+    }
+    const problem = dockerVersionProblem(r.stdout);
+    if (problem) {
+      log.fatal({ event: "startup_docker_too_old", outcome: "process_exit", version: r.stdout }, problem);
+      exitAfterLogs(1);
+    }
+    if (problem === undefined) {
+      log.warn(
+        { event: "startup_docker_version_unreadable", outcome: "version_not_checked", version: r.stdout },
+        "could not read Docker's version: PAODO needs Docker Engine 28 or newer",
+      );
     }
     try {
       await this.imageManager.ensureImage(CONTAINER_IMAGE, "Dockerfile.workspace", WORKSPACE_IMAGE_SOURCE);

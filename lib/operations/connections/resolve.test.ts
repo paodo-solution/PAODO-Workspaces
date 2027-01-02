@@ -3,15 +3,19 @@ import { connect, disconnect, type ConnectionDeps } from "./resolve";
 
 const LINK_ID = "link_9b2f0f4e-0000-4000-8000-000000000000";
 const CALL_ID = "call_9b2f0f4e-0000-4000-8000-000000000000";
+const MCP_ID = "mcp_9b2f0f4e-0000-4000-8000-000000000000";
 
 function deps(overrides: Partial<ConnectionDeps> = {}): ConnectionDeps {
   return {
     workspaceName: (id) => ({ "ws-1": "Sales", "ws-2": "Billing" })[id],
     driveName: (id) => ({ "dr-1": "Assets", "dr-2": "Archive" })[id],
+    mcpServerName: (id) => ({ "mcp-1": "CRM", "mcp-2": "ERP" })[id],
     linkDrive: vi.fn(() => ({ id: LINK_ID, driveId: "dr-1", workspaceId: "ws-1" }) as never),
     unlinkDrive: vi.fn(() => ({ deleted: true })),
     connectCall: vi.fn(() => ({ id: CALL_ID, source: "ws-1", target: "ws-2" })),
     disconnectCall: vi.fn(() => ({ deleted: true })),
+    linkMcpServer: vi.fn(() => ({ id: MCP_ID, mcpServerId: "mcp-1", workspaceId: "ws-1" })),
+    unlinkMcpServer: vi.fn(() => ({ deleted: true })),
     ...overrides,
   };
 }
@@ -46,6 +50,34 @@ describe("connecting two ids", () => {
     expect(d.connectCall).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["MCP server first", { from: "mcp-1", to: "ws-1" }],
+    ["workspace first", { from: "ws-1", to: "mcp-1" }],
+  ])("makes the same MCP server link with the %s", (_case, input) => {
+    const d = deps();
+
+    expect(connect(input, d)).toEqual({
+      kind: "mcp",
+      id: MCP_ID,
+      mcpServer: { id: "mcp-1", name: "CRM" },
+      workspace: { id: "ws-1", name: "Sales" },
+    });
+    expect(d.linkMcpServer).toHaveBeenCalledWith({ mcpServerId: "mcp-1", workspaceId: "ws-1" });
+    expect(d.linkDrive).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a drive", "dr-1"],
+    ["another MCP server", "mcp-2"],
+  ])("refuses an MCP server with %s without writing", (_case, to) => {
+    const d = deps();
+
+    expect(() => connect({ from: "mcp-1", to }, d)).toThrowError(
+      expect.objectContaining({ code: "INVALID_REQUEST", message: expect.stringContaining("only be connected to") }),
+    );
+    expect(d.linkMcpServer).not.toHaveBeenCalled();
+  });
+
   it("refuses two drives without writing", () => {
     const d = deps();
 
@@ -68,7 +100,7 @@ describe("connecting two ids", () => {
     expect(() => connect({ from: "ws-1", to: "gone" }, deps())).toThrowError(
       expect.objectContaining({
         code: "NOT_FOUND",
-        message: "no workspace or drive has the id gone",
+        message: "no workspace, drive or MCP server has the id gone",
         details: { field: "to" },
       }),
     );
@@ -82,17 +114,19 @@ describe("connecting two ids", () => {
 });
 
 describe("removing a connection by id", () => {
-  it("sends a link id to the drive graph and a call id to the call graph", () => {
+  it("sends each id to the graph its prefix names", () => {
     const d = deps();
 
     expect(disconnect(LINK_ID, d)).toEqual({ deleted: true });
     expect(d.unlinkDrive).toHaveBeenCalledWith({ connectionId: LINK_ID });
     expect(disconnect(CALL_ID, d)).toEqual({ deleted: true });
     expect(d.disconnectCall).toHaveBeenCalledWith({ connectionId: CALL_ID });
+    expect(disconnect(MCP_ID, d)).toEqual({ deleted: true });
+    expect(d.unlinkMcpServer).toHaveBeenCalledWith({ connectionId: MCP_ID });
   });
 
   // `deleted: false` is true of every string, so a workspace id sent here must not get that answer.
-  it("refuses an id that belongs to neither graph", () => {
+  it("refuses an id that belongs to no graph", () => {
     const d = deps();
 
     expect(() => disconnect("ws-1", d)).toThrowError(

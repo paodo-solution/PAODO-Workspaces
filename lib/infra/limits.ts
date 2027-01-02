@@ -66,6 +66,17 @@ export const MAX_AGENTS_MD_BYTES = 100_000;
 /** Entries a file-tree listing reads and renders per directory; bounds both the scan and the listing text. */
 export const MAX_DRIVE_LISTING_ENTRIES = 1_000;
 
+// ---- Waiting for a place — lib/infra/slots.ts ----
+
+/** How long an agent run or a script waits when PAODO is full, before it is refused. */
+export const PLACE_WAIT_MS = 2 * 60_000;
+/** Agent runs waiting at once; past it one is refused at once, since each holds its conversation in memory. */
+export const MAX_WAITING_AGENT_RUNS = 50;
+
+/** Free memory kept on the server: under it no new run or script starts, and what runs carries on. */
+export const RESERVED_FREE_MEMORY_BYTES = 1024 * 1024 * 1024;
+export const ROOM_RECHECK_MS = 1_000;
+
 // ---- Drive terminal — lib/infra/docker/driveSandbox.ts ----
 
 // One throwaway container per drive_terminal call. Sized for rg/jq/a stdlib script, which is the same
@@ -84,10 +95,61 @@ export const DRIVE_TERMINAL_TERM_GRACE_S = 5;
 // Past both, the app kills the cage itself: killing the `docker run` client alone would leave the
 // container running. The margin covers the cage's own start.
 export const DRIVE_TERMINAL_KILL_AFTER_MS = (DRIVE_TERMINAL_TIMEOUT_S + DRIVE_TERMINAL_TERM_GRACE_S + 10) * 1000;
-/** How long a call waits for a free cage before failing; what an agent turn tolerates, not a host figure. */
-export const DRIVE_TERMINAL_SLOT_WAIT_MS = 30_000;
 /** How often a cage on a writable drive checks the disk still keeps RESERVED_FREE_BYTES free. */
 export const DRIVE_TERMINAL_DISK_POLL_MS = 1_000;
+
+// ---- MCP servers — lib/infra/docker/mcpServerSandbox.ts ----
+
+export const MCP_SERVER_MEMORY = "256m";
+export const MCP_SERVER_CPUS = "0.5";
+export const MCP_SERVER_PIDS = 128;
+export const MCP_SERVER_TMP_SIZE = "64m";
+/** Loading run.ts, the cage's own start included. */
+export const MCP_SERVER_LOAD_TIMEOUT_MS = 30_000;
+/** One call. Long enough for a slow outside service, once tools can reach one. */
+export const MCP_TOOL_TIMEOUT_MS = 60_000;
+// Backstop inside the cage, for one the app lost track of: longer than any session, which the app ends itself.
+export const MCP_SERVER_MAX_LIFETIME_S = 10 * 60;
+export const MCP_SERVER_TERM_GRACE_S = 5;
+/** How long a closed cage may take to leave on its own before it is killed. */
+export const MCP_SERVER_CLOSE_GRACE_MS = 1_000;
+/** Shorter than a script's wait: the script asking holds a place, so a long wait here would block others. */
+export const MCP_SERVER_SLOT_WAIT_MS = 30_000;
+/** One answer, as JSON. The app holds it whole to check it. */
+export const MCP_TOOL_MAX_RESULT_BYTES = 1024 * 1024;
+export const MCP_TOOL_MAX_ERROR_CHARS = 2_000;
+/** Checking one value against a tool's schema, which blocks the app while it runs. It takes about 1ms. */
+export const MCP_SCHEMA_CHECK_TIMEOUT_MS = 500;
+/** Compiled schemas kept in memory, two per tool. Up to about 350KB each. */
+export const MCP_SCHEMAS_KEPT = 100;
+
+/** Removing a throwaway container. Docker can hang on one, which must not keep its slot or stop the app's boot. */
+export const CAGE_REMOVE_TIMEOUT_MS = 15_000;
+
+// ---- MCP terminal — lib/infra/docker/mcpTerminalSandbox.ts ----
+
+export const MCP_TERMINAL_MEMORY = "256m";
+export const MCP_TERMINAL_CPUS = "0.5";
+export const MCP_TERMINAL_PIDS = 128;
+export const MCP_TERMINAL_TMP_SIZE = "64m";
+export const MCP_TERMINAL_CATALOG_SIZE = "16m";
+/** One script. Longer than drive_terminal's: it can chain calls that each wait for a slow service. */
+export const MCP_TERMINAL_TIMEOUT_S = 5 * 60;
+export const MCP_TERMINAL_TERM_GRACE_S = 5;
+/** Past both, plus the cage's own start, the app kills the cage itself. */
+export const MCP_TERMINAL_KILL_AFTER_MS = (MCP_TERMINAL_TIMEOUT_S + MCP_TERMINAL_TERM_GRACE_S + 10) * 1000;
+export const MCP_TERMINAL_DISK_POLL_MS = 1_000;
+/** One `mcp` command with its arguments. */
+export const MCP_TERMINAL_MAX_REQUEST_BYTES = 256 * 1024;
+/** Everything one terminal may send. A hundred calls with the largest arguments fit; past it, it is a flood. */
+export const MCP_TERMINAL_MAX_STREAM_BYTES = 64 * 1024 * 1024;
+/** Answers written to one terminal but not yet read by it. About 30 of the largest fit; past it, it is a flood. */
+export const MCP_TERMINAL_MAX_PENDING_REPLY_BYTES = 32 * 1024 * 1024;
+/** The script is one argument of `bash -c`, which Linux keeps under 128KB. */
+export const MCP_TERMINAL_MAX_SCRIPT_BYTES = 128 * 1024 - 1;
+// Every `mcp` command of a script, help included. Stops one that loops by mistake, whatever the size of the server,
+// so it is not configurable.
+export const MCP_SCRIPT_MAX_CALLS = 500;
 
 // ---- Live console sockets — lib/infra/realtime/wsHub.ts ----
 

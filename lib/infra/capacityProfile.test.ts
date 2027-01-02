@@ -3,11 +3,13 @@ import {
   APP_PIDS_LIMIT,
   DEFAULT_APP_CPUS,
   DEFAULT_APP_MEMORY_LIMIT,
-  DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
+  DEFAULT_MAX_CONCURRENT_SCRIPTS,
   DEFAULT_WORKSPACE_CPUS,
   DEFAULT_WORKSPACE_MEMORY_LIMIT,
   DEFAULT_WORKSPACE_PIDS_LIMIT,
+  MCP_SERVERS_PER_SCRIPT,
   readCapacityProfile,
+  retiredCapacitySettings,
 } from "./capacityProfile";
 
 describe("capacity profile", () => {
@@ -19,7 +21,8 @@ describe("capacity profile", () => {
       workspaceMemoryLimit: DEFAULT_WORKSPACE_MEMORY_LIMIT,
       workspaceCpus: DEFAULT_WORKSPACE_CPUS,
       workspacePidsLimit: DEFAULT_WORKSPACE_PIDS_LIMIT,
-      driveTerminalMaxConcurrent: DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
+      maxConcurrentScripts: DEFAULT_MAX_CONCURRENT_SCRIPTS,
+      maxConcurrentMcpServers: DEFAULT_MAX_CONCURRENT_SCRIPTS * MCP_SERVERS_PER_SCRIPT,
     });
   });
 
@@ -31,7 +34,7 @@ describe("capacity profile", () => {
         CONTAINER_MEMORY: "768m",
         CONTAINER_CPUS: "0.75",
         CONTAINER_PIDS_LIMIT: "256",
-        DRIVE_TERMINAL_MAX_CONCURRENT: "4",
+        MAX_CONCURRENT_SCRIPTS: "4",
       }),
     ).toEqual({
       appMemoryLimit: "3g",
@@ -40,17 +43,25 @@ describe("capacity profile", () => {
       workspaceMemoryLimit: "768m",
       workspaceCpus: "0.75",
       workspacePidsLimit: "256",
-      driveTerminalMaxConcurrent: 4,
+      maxConcurrentScripts: 4,
+      maxConcurrentMcpServers: 4 * MCP_SERVERS_PER_SCRIPT,
     });
 
     expect(readCapacityProfile({ APP_MEMORY_LIMIT: "  " }).appMemoryLimit).toBe(DEFAULT_APP_MEMORY_LIMIT);
   });
 
-  it("never lets a bad cage count disable drive_terminal", () => {
+  it("never lets a bad count disable the scripts", () => {
     for (const value of ["", "0", "-2", "1.5", "lots"]) {
-      expect(readCapacityProfile({ DRIVE_TERMINAL_MAX_CONCURRENT: value }).driveTerminalMaxConcurrent).toBe(
-        DEFAULT_DRIVE_TERMINAL_MAX_CONCURRENT,
+      expect(readCapacityProfile({ MAX_CONCURRENT_SCRIPTS: value }).maxConcurrentScripts).toBe(
+        DEFAULT_MAX_CONCURRENT_SCRIPTS,
       );
     }
+  });
+
+  it("names the retired settings an environment still carries", () => {
+    expect(retiredCapacitySettings({ MAX_CONCURRENT_SCRIPTS: "8" })).toEqual([]);
+    expect(retiredCapacitySettings({ MCP_SERVER_MAX_CONCURRENT: "12", DRIVE_TERMINAL_MAX_CONCURRENT: " " })).toEqual([
+      "MCP_SERVER_MAX_CONCURRENT",
+    ]);
   });
 });

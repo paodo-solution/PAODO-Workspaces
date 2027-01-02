@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+} from "react";
 import { readDroppedEntries } from "@/lib/client/dropEntries";
 import { useFileOperations } from "@/lib/client/hooks/useFileOperations";
 import { useFileTreeMove } from "@/lib/client/hooks/useFileTreeMove";
@@ -86,7 +94,10 @@ const UploadMenu = ({
 
 interface Props {
   workspaceId: string;
+  /** Names the downloaded archive. */
   workspaceName: string;
+  /** Rows above the upload buttons. */
+  header?: ReactNode;
   selectedPath: string | null;
   onFileSelect: (path: string) => void;
   onDeletedPaths?: (paths: string[]) => void;
@@ -102,6 +113,7 @@ interface Props {
 export default function FileTreePanel({
   workspaceId,
   workspaceName,
+  header,
   selectedPath,
   onFileSelect,
   onDeletedPaths,
@@ -227,16 +239,8 @@ export default function FileTreePanel({
       onDragLeave={handleExternalDragLeave}
       onDrop={handleExternalDrop}
     >
-      <div className="flex items-center gap-2 p-[14px_14px_8px]">
-        <span
-          className="font-semibold text-[15px] tracking-[-0.01em] whitespace-nowrap overflow-hidden text-ellipsis flex-1"
-          title={workspaceName}
-        >
-          {workspaceName}
-        </span>
-      </div>
-
-      <div className="flex gap-1.5 px-3 pb-2.5 border-b border-border">
+      {header}
+      <div className="panel-bar gap-1.5 px-3 py-2">
         <UploadMenu status={upload.status} uploadFiles={uploadFiles} uploadFolder={uploadFolder} />
       </div>
 
@@ -281,12 +285,12 @@ export default function FileTreePanel({
             loadingDirs={slowLoadingDirs}
             dirErrors={operations.dirErrors}
             retryLoad={operations.loadChildren}
-            selection={{
-              activePath: selectedPath,
+            activePath={selectedPath}
+            onOpen={onFileSelect}
+            checks={{
               selected: selection.selected,
               select: selection.handleSelect,
               selectRange: (path) => selection.selectRangeTo(operations.tree, expanded, path),
-              pick: onFileSelect,
             }}
             move={{
               draggedNodes: treeMove.draggedNodes,

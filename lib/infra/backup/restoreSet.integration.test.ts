@@ -99,6 +99,10 @@ function seedFilesystem(): void {
   const driveContent = path.join(root, ".drives", "drive-1");
   fs.mkdirSync(driveContent, { recursive: true });
   fs.writeFileSync(path.join(driveContent, "shared.txt"), "drive payload\n");
+
+  fs.writeFileSync(path.join(root, ".mcp-servers.json"), JSON.stringify([{ id: "mcp-1", name: "crm" }]));
+  fs.mkdirSync(path.join(root, ".mcp-servers", "mcp-1"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".mcp-servers", "mcp-1", "run.ts"), "export const tools = {};\n");
 }
 
 async function freshModules() {
@@ -124,6 +128,8 @@ function wipeLiveState(invalidate: () => void): void {
     ".drives.json",
     ".drive-connections.json",
     ".drives",
+    ".mcp-servers.json",
+    ".mcp-servers",
   ]) {
     fs.rmSync(path.join(root, rel), { recursive: true, force: true });
   }
@@ -186,6 +192,10 @@ describe("restoreSet (real tar/git/sqlite)", () => {
     expect(connections[0]).toMatchObject({ driveId: "drive-1", workspaceId: WS_ID });
     expect(fs.readFileSync(path.join(root, ".drives", "drive-1", "shared.txt"), "utf-8")).toBe("drive payload\n");
 
+    const mcpServers = JSON.parse(fs.readFileSync(path.join(root, ".mcp-servers.json"), "utf-8"));
+    expect(mcpServers).toEqual([{ id: "mcp-1", name: "crm" }]);
+    expect(fs.readFileSync(path.join(root, ".mcp-servers", "mcp-1", "run.ts"), "utf-8")).toContain("tools = {}");
+
     const row = database.appDataDb().prepare("SELECT title FROM conversations WHERE workspace_id = ?").get(WS_ID) as
       { title: string } | undefined;
     expect(row?.title).toBe("Hello");
@@ -230,17 +240,18 @@ describe("restoreSet (real tar/git/sqlite)", () => {
     database.invalidateAppDataDb();
   });
 
-  it("restores a legacy set that predates the drives component", async () => {
+  it("restores a legacy set that predates the drives and MCP servers components", async () => {
     const { setDir, restoreSet, database } = await buildSet();
 
     const manifestPath = path.join(setDir, "backup.json");
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
-    manifest.entries = manifest.entries.filter((e: { kind: string }) => e.kind !== "drives");
+    manifest.entries = manifest.entries.filter((e: { kind: string }) => !["drives", "mcp-servers"].includes(e.kind));
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 
     wipeLiveState(database.invalidateAppDataDb);
     await expect(restoreSet(setDir, { rootDir: root, force: true })).resolves.toBeTruthy();
     expect(fs.existsSync(path.join(root, ".drives.json"))).toBe(false);
+    expect(fs.existsSync(path.join(root, ".mcp-servers.json"))).toBe(false);
     expect(fs.existsSync(path.join(root, WS_ID))).toBe(true);
     database.invalidateAppDataDb();
   });

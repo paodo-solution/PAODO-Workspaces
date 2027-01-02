@@ -21,6 +21,7 @@ import { WebSocketServer } from "ws";
 import { getStore, getContainers, getVersioning } from "./lib/infra/services";
 import { ensureCA } from "./lib/infra/proxy/proxyCA";
 import { PROXY_CA_ROOT } from "./lib/infra/proxy/proxyCaPaths";
+import { mcpServerAccessRecords } from "./lib/operations/mcpServers/access";
 import { reconcileInternetAccessPolicy } from "./lib/infra/proxy/internetAccessPolicy";
 import { WORKSPACES_ROOT, workspaceRegistryFile } from "./lib/infra/paths";
 import { assertProviderVaultAvailable, PROVIDER_VAULT_FILE } from "./lib/infra/security/providerKeyVault";
@@ -52,6 +53,8 @@ import { startScheduler, stopScheduler } from "./lib/infra/schedules/scheduler";
 import { startProxyReconciler, stopProxyReconciler } from "./lib/infra/docker/proxyReconciler";
 import { startUploadSweeper, stopUploadSweeper } from "./lib/uploads/sweeper";
 import { defaultDriveSandbox } from "./lib/infra/docker/defaultDriveSandbox";
+import { defaultMcpServerSandbox } from "./lib/infra/docker/defaultMcpServerSandbox";
+import { defaultMcpTerminalSandbox } from "./lib/infra/docker/defaultMcpTerminalSandbox";
 import { startNetworkReaper, stopNetworkReaper } from "./lib/infra/docker/networkReaper";
 import { startPriceRefresher, stopPriceRefresher } from "./lib/models/priceRefresher";
 import { checkApiRateLimit } from "./lib/infra/security/rateLimit";
@@ -64,7 +67,7 @@ import {
 } from "./lib/infra/startupChecks";
 import { appDataDb, PAODO_DB_FILE } from "./lib/data/database";
 import { validate as validateCredential, validateDeviceAccess } from "./lib/infra/security/credentialStore";
-import { capacityProfile } from "./lib/infra/capacityProfile";
+import { capacityProfile, retiredCapacitySettings } from "./lib/infra/capacityProfile";
 import { runtimeMode } from "./lib/infra/runtimeMode";
 import { executionCapacity } from "./lib/agent/executionCapacity";
 
@@ -128,6 +131,7 @@ log.info(
     event: "capacity_guardrails_configured",
     outcome: "capacity_profile_loaded",
     maxConcurrentAgentRuns: executionCapacity.snapshot().limit,
+    maxConcurrentScripts: capacityProfile.maxConcurrentScripts,
     appMemoryLimit: capacityProfile.appMemoryLimit,
     appCpus: capacityProfile.appCpus,
     appPidsLimit: capacityProfile.appPidsLimit,
@@ -137,6 +141,14 @@ log.info(
   },
   "capacity guardrails configured",
 );
+
+const retiredSettings = retiredCapacitySettings();
+if (retiredSettings.length > 0) {
+  log.warn(
+    { event: "retired_capacity_settings", outcome: "settings_ignored", retiredSettings },
+    `${retiredSettings.join(", ")} no longer do anything: set MAX_CONCURRENT_SCRIPTS instead`,
+  );
+}
 
 if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   log.fatal(
@@ -392,7 +404,7 @@ assertGitAvailable()
     }
     // After ensureCA, which creates the directory this writes into. The sidecar waits for the file.
     try {
-      reconcileInternetAccessPolicy(getStore().listWorkspaces());
+      reconcileInternetAccessPolicy([...getStore().listWorkspaces(), ...mcpServerAccessRecords()]);
     } catch (err) {
       log.fatal(
         { event: "startup_internet_access_policy_unwritable", outcome: "process_exit", err },
@@ -409,8 +421,10 @@ assertGitAvailable()
     // In-memory idle timers are lost on restart. Re-arm the task-aware reaper for every container
     // that survived, so one left running through the restart still idles (and recovers task caps).
     await getContainers().resumeIdleReapers();
-    // A drive_terminal cage outlives the app only if the app died mid-call; nothing will collect its result.
+    // A cage outlives the app only if the app died mid-call; nothing will collect its result.
     await defaultDriveSandbox.sweepOrphans();
+    await defaultMcpServerSandbox.sweepOrphans();
+    await defaultMcpTerminalSandbox.sweepOrphans();
   })
   // Before the listener opens: in `iap` mode this fetches the provider's signing keys, and a failure
   // must stop the boot rather than leave every request failing closed against an empty key set.

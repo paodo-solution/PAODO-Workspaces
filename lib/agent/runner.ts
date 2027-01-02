@@ -44,6 +44,8 @@ const log = createLogger("agent");
 export type AgentErrorCode =
   | "TIMEOUT"
   | "CANCELLED"
+  // No place freed up in time, so the run never started.
+  | "CAPACITY_REACHED"
   | "INFRASTRUCTURE_UNAVAILABLE"
   // The model's safety checks declined this one request. Not a provider failure: nothing is wrong
   // with the account or the host, so it is kept out of the terminal provider codes.
@@ -67,6 +69,8 @@ export type AgentEvent =
   // The run is alive but waiting on a provider's rate limit. Transient: it exists so a paced run
   // reads as slow rather than frozen, and it is replaced by the next real event, never kept.
   | { type: "paced"; provider: string; model: string; waitMs: number; queueDepth: number }
+  // The run waits for a free place (`waiting`), then has one. Transient, like `paced`.
+  | { type: "queued"; waiting: boolean }
   | { type: "limit_reached" }
   | { type: "done" }
   | {

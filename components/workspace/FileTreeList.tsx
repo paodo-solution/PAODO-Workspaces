@@ -1,4 +1,4 @@
-import type { DragEvent, MouseEvent } from "react";
+import type { DragEvent, MouseEvent, ReactNode } from "react";
 import { Spinner } from "@/components/shared/Spinner";
 import { canMoveAllToDirectory } from "@/lib/client/fileMove";
 import { pathWithDescendants, sortTreeNodes } from "@/lib/client/fileTreeOrder";
@@ -7,12 +7,10 @@ import type { TreeNode } from "@/lib/client/hooks/useFileOperations";
 
 type CheckState = "none" | "some" | "all";
 
-interface SelectionBindings {
-  activePath: string | null;
+interface CheckBindings {
   selected: Set<string>;
   select: (paths: string[], on: boolean) => void;
   selectRange: (path: string) => void;
-  pick: (path: string) => void;
 }
 
 interface MoveBindings {
@@ -35,8 +33,13 @@ interface Props {
   loadingDirs: Set<string>;
   dirErrors: Set<string>;
   retryLoad: (path: string) => void;
-  selection: SelectionBindings;
-  move: MoveBindings;
+  /** The file open in the viewer, and how to open another. */
+  activePath: string | null;
+  onOpen: (path: string) => void;
+  /** Checkboxes and drag and drop. Leave both out for a tree that can only be read. */
+  checks?: CheckBindings;
+  move?: MoveBindings;
+  fileIcon?: ReactNode;
 }
 
 const FileIcon = () => (
@@ -110,11 +113,21 @@ const Checkbox = ({ state, onClick }: { state: CheckState; onClick: (event: Mous
   </span>
 );
 
-function nodeCheckState(node: TreeNode, selected: Set<string>): CheckState {
+const NONE_SELECTED: ReadonlySet<string> = new Set();
+
+function nodeCheckState(node: TreeNode, selected: ReadonlySet<string>): CheckState {
   if (selected.has(node.path)) return "all";
   if (node.type === "file") return "none";
   const hasSelectedDescendant = (node.children ?? []).some((child) => nodeCheckState(child, selected) !== "none");
   return hasSelectedDescendant ? "some" : "none";
+}
+
+function dragHandlers(node: TreeNode, move: MoveBindings) {
+  return {
+    draggable: move.movingPaths.size === 0,
+    onDragStart: (event: DragEvent) => move.dragStart(node, event),
+    onDragEnd: move.dragEnd,
+  };
 }
 
 function dropZoneHandlers({
@@ -160,17 +173,20 @@ export function FileTreeList({
   loadingDirs,
   dirErrors,
   retryLoad,
-  selection,
+  activePath,
+  onOpen,
+  checks,
   move,
+  fileIcon = <FileIcon />,
 }: Props) {
   return (
     <>
       {sortTreeNodes(nodes).map((node) => {
         if (node.type === "directory") {
           const isOpen = expanded[node.path] ?? false;
-          const checkState = nodeCheckState(node, selection.selected);
-          const canDrop = move.draggedNodes ? canMoveAllToDirectory(move.draggedNodes, node.path) : false;
-          const isDropTarget = canDrop && move.dropTargetPath === node.path;
+          const checkState = nodeCheckState(node, checks?.selected ?? NONE_SELECTED);
+          const canDrop = move?.draggedNodes ? canMoveAllToDirectory(move.draggedNodes, node.path) : false;
+          const isDropTarget = canDrop && move?.dropTargetPath === node.path;
 
           return (
             <div key={node.path} className={isDropTarget ? "bg-primary-tint" : ""}>
@@ -178,29 +194,24 @@ export function FileTreeList({
                 className={`flex items-center w-full border-0 border-l-[3px] bg-transparent py-[5px] pl-2 pr-2 text-[13.5px] text-text cursor-pointer text-left transition-[background,border-color,color,opacity] duration-[120ms] hover:bg-hover
                   ${isDropTarget ? "bg-primary-tint border-l-primary" : "border-l-transparent"}
                   ${checkState !== "none" ? "bg-select-tint" : ""}
-                  ${move.movingPaths.has(node.path) ? "opacity-50" : ""}`}
+                  ${move?.movingPaths.has(node.path) ? "opacity-50" : ""}`}
                 onClick={(event) => {
-                  if (event.shiftKey) selection.selectRange(node.path);
+                  if (event.shiftKey && checks) checks.selectRange(node.path);
                   else toggleExpanded(node.path);
                 }}
-                draggable={move.movingPaths.size === 0}
-                onDragStart={(event) => move.dragStart(node, event)}
-                onDragEnd={move.dragEnd}
-                {...dropZoneHandlers({
-                  targetKey: node.path,
-                  destination: node.path,
-                  canDrop,
-                  move,
-                })}
+                {...(move && dragHandlers(node, move))}
+                {...(move && dropZoneHandlers({ targetKey: node.path, destination: node.path, canDrop, move }))}
               >
-                <Checkbox
-                  state={checkState}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (event.shiftKey) selection.selectRange(node.path);
-                    else selection.select(pathWithDescendants(node), checkState === "none");
-                  }}
-                />
+                {checks && (
+                  <Checkbox
+                    state={checkState}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (event.shiftKey) checks.selectRange(node.path);
+                      else checks.select(pathWithDescendants(node), checkState === "none");
+                    }}
+                  />
+                )}
                 <div
                   className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden"
                   style={{ marginLeft: 6 + depth * 14 }}
@@ -245,8 +256,11 @@ export function FileTreeList({
                       loadingDirs={loadingDirs}
                       dirErrors={dirErrors}
                       retryLoad={retryLoad}
-                      selection={selection}
+                      activePath={activePath}
+                      onOpen={onOpen}
+                      checks={checks}
                       move={move}
+                      fileIcon={fileIcon}
                     />
                   )
                 ))}
@@ -254,12 +268,12 @@ export function FileTreeList({
           );
         }
 
-        const isActive = node.path === selection.activePath;
-        const isSelected = selection.selected.has(node.path);
+        const isActive = node.path === activePath;
+        const isSelected = checks?.selected.has(node.path) ?? false;
         const canDrop =
-          move.draggedNodes && parentDirectory !== null
+          move?.draggedNodes && parentDirectory !== null
             ? canMoveAllToDirectory(move.draggedNodes, parentDirectory)
-            : move.draggedNodes !== null;
+            : Boolean(move?.draggedNodes);
 
         return (
           <button
@@ -270,35 +284,31 @@ export function FileTreeList({
                   ? "bg-primary-tint border-l-primary text-primary-ink"
                   : `border-l-transparent text-text hover:bg-hover ${isSelected ? "bg-select-tint" : ""}`
               }
-              ${move.movingPaths.has(node.path) ? "opacity-50" : ""}`}
+              ${move?.movingPaths.has(node.path) ? "opacity-50" : ""}`}
             onClick={(event) => {
-              if (event.shiftKey) selection.selectRange(node.path);
-              else selection.pick(node.path);
+              if (event.shiftKey && checks) checks.selectRange(node.path);
+              else onOpen(node.path);
             }}
-            draggable={move.movingPaths.size === 0}
-            onDragStart={(event) => move.dragStart(node, event)}
-            onDragEnd={move.dragEnd}
-            {...dropZoneHandlers({
-              targetKey: parentDirectory ?? "",
-              destination: parentDirectory,
-              canDrop,
-              move,
-            })}
+            {...(move && dragHandlers(node, move))}
+            {...(move &&
+              dropZoneHandlers({ targetKey: parentDirectory ?? "", destination: parentDirectory, canDrop, move }))}
           >
-            <Checkbox
-              state={isSelected ? "all" : "none"}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (event.shiftKey) selection.selectRange(node.path);
-                else selection.select([node.path], !isSelected);
-              }}
-            />
+            {checks && (
+              <Checkbox
+                state={isSelected ? "all" : "none"}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (event.shiftKey) checks.selectRange(node.path);
+                  else checks.select([node.path], !isSelected);
+                }}
+              />
+            )}
             <div
               className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden"
               style={{ marginLeft: 6 + depth * 14 + 14 }}
             >
               <span className={`inline-flex flex-shrink-0 ${isActive ? "text-primary-ink" : "text-text-2"}`}>
-                <FileIcon />
+                {fileIcon}
               </span>
               <span className="flex-1 whitespace-nowrap overflow-hidden text-ellipsis">{node.name}</span>
             </div>

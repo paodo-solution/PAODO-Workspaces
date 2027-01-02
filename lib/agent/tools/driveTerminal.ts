@@ -16,6 +16,7 @@ import {
   type DriveChanges,
   type DriveSnapshot,
 } from "@/lib/drives/driveChanges";
+import { cageOutputLines, shownText } from "./cageOutput";
 import type {
   CageWorkspaceMount,
   DriveCageOutcome,
@@ -25,7 +26,7 @@ import type {
 import { RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import {
   DRIVE_TERMINAL_MEMORY,
-  DRIVE_TERMINAL_SLOT_WAIT_MS,
+  PLACE_WAIT_MS,
   DRIVE_TERMINAL_TIMEOUT_S,
   DRIVE_TERMINAL_TMP_SIZE,
   formatOutputBytes,
@@ -53,31 +54,6 @@ export function mountsFor(mode: DriveTerminalMode, driveWritable: boolean, works
   if (mode === "pull") return { readOnly: true, workspace: workspace(false) };
   if (mode === "push") return { readOnly: !driveWritable, workspace: workspace(true) };
   return { readOnly: !driveWritable, workspace: undefined };
-}
-
-/** Shows the few NUL bytes of mostly-text output as line breaks: find -print0 then lists one name per line. */
-function nulAsNewline(buf: Buffer): { text: string; replaced: number } {
-  let replaced = 0;
-  const text = buf.toString("utf8").replace(/\0/g, () => {
-    replaced += 1;
-    return "\n";
-  });
-  return { text, replaced };
-}
-
-// Bytes sampled, and the share of them that must be control or invalid UTF-8, for output to count as binary.
-const BINARY_SAMPLE_BYTES = 8_000;
-const BINARY_SHARE = 0.3;
-
-/** A share rather than any NUL, so mostly-text output with a few NULs (find -print0) still reads as text. */
-function looksBinary(buf: Buffer): boolean {
-  const chars = [...buf.subarray(0, BINARY_SAMPLE_BYTES).toString("utf8")];
-  if (!chars.length) return false;
-  const odd = chars.filter((ch) => {
-    const code = ch.codePointAt(0)!;
-    return code === 0xfffd || (code < 32 && code !== 9 && code !== 10 && code !== 13);
-  }).length;
-  return odd / chars.length > BINARY_SHARE;
 }
 
 // One answer whether the drive is gone or its cage refused: the cause is the operator's, in the
@@ -118,7 +94,7 @@ export function formatDriveTerminalResult(result: DriveCageResult, call: DriveTe
   const { outcome } = result;
   switch (outcome) {
     case "busy":
-      return `Error: every drive sandbox stayed busy for ${DRIVE_TERMINAL_SLOT_WAIT_MS / 1000}s. Try again in a moment.`;
+      return `Error: PAODO is running as many scripts as it can, and no place freed up in ${PLACE_WAIT_MS / 60_000} minutes. Nothing ran. Try again later.`;
     case "aborted":
       return [STOPPED, ...receiptLines(receipt, driveName, true)].join("\n");
     case "not_started":
@@ -142,32 +118,13 @@ function receiptLines(receipt: TransferReceipt | undefined, driveName: string, f
   return formatDriveChanges(driveName, receipt.changes, failed);
 }
 
-/** What a command that ran printed, with a note for each cut or refusal its output shows. */
+/** What a command that ran printed, with a hint for each refusal its errors show. */
 function outputLines(result: DriveCageResult, driveName: string, readOnly: boolean, mode: DriveTerminalMode): string[] {
-  const lines: string[] = [];
-  // Binary output is dropped whole: it is noise in the agent's context, and it knows what to do instead.
-  if (looksBinary(result.stdout)) {
-    lines.push(`[binary output not shown (${formatOutputBytes(result.stdoutBytes)})]`);
-  } else {
-    const out = nulAsNewline(result.stdout);
-    if (out.text) lines.push(out.text.replace(/\n$/, ""));
-    if (result.stdoutBytes > result.stdout.length) {
-      lines.push(
-        `[output truncated: first ${formatOutputBytes(result.stdout.length)} of ` +
-          `${formatOutputBytes(result.stdoutBytes)} shown]`,
-      );
-    }
-    if (out.replaced > 0) lines.push(`[${out.replaced} null bytes shown as line breaks]`);
-  }
-  if (result.stderrBytes > 0) {
-    const stderrRaw = nulAsNewline(result.stderr).text;
-    const cut =
-      result.stderrBytes > result.stderr.length ? ` … (${formatOutputBytes(result.stderrBytes)} of stderr)` : "";
-    lines.push(`[stderr]: ${stderrRaw.trim()}${cut}`);
-    lines.push(...modeHints(stderrRaw, driveName, readOnly, mode));
-    if (LINK_REFUSED.test(stderrRaw)) lines.push(LINK_NOTE);
-    if (NO_SPACE.test(stderrRaw) && result.outcome !== "disk_full") lines.push(TMP_NOTE);
-  }
+  const lines = cageOutputLines(result);
+  const stderr = shownText(result.stderr);
+  lines.push(...modeHints(stderr, driveName, readOnly, mode));
+  if (LINK_REFUSED.test(stderr)) lines.push(LINK_NOTE);
+  if (NO_SPACE.test(stderr) && result.outcome !== "disk_full") lines.push(TMP_NOTE);
   return lines;
 }
 

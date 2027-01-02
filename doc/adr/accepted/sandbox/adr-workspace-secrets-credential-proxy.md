@@ -18,6 +18,8 @@ A transparent credential proxy swaps opaque tokens for real values on outbound H
 6. **SSRF guard on every connection.** Non-public addresses are blocked (loopback, private ranges, CGNAT, the 169.254 metadata endpoint, IPv6 local ranges), including IPv4-mapped IPv6 in dotted and hex form. The check applies to the address actually connected to, closing the DNS-rebinding gap; unparseable input fails closed.
 7. **A minimal sidecar.** The app generates the CA and HMAC key into the `proxy-ca` volume, mounted outside the workspace data root; containers trust the CA. The sidecar contains only the proxy on a read-only filesystem, mounts the CA, the workspace-secret vault and its private key read-only, inherits no app `.env`, and has no route to the app. It reloads the vault and internet policy the app writes; an unreadable vault clears every rule.
 
+8. **MCP servers use the same proxy.** An online MCP server's cage joins that server's own `--internal` network, where the proxy is the only other member; an offline one has no network. Its policy and secrets live under `mcp_<server id>`, apart from any workspace's, and a server with no policy entry is refused. The cage has no relay, so its code can read its proxy identity: that identity is signed for the server's subnet and expires with the cage, and the proxy refuses it from anywhere else. It is also signed differently from a workspace's, so a proxy from before MCP servers, which would ignore these limits, refuses it instead: update the app and the proxy together.
+
 ## Consequences
 
 - Agents use credentials they never possess: a leaked echo exposes only the token, each secret reaches only its exact host, and neither a vault snapshot without its key nor a workspace backup reveals a credential.
@@ -38,5 +40,6 @@ A transparent credential proxy swaps opaque tokens for real values on outbound H
 
 ## Notes
 
+- MCP servers: `lib/infra/proxy/mcpProxyIdentity.ts`, `lib/infra/docker/mcpServerNetworks.ts`, `lib/operations/mcpServers/access.ts`.
 - Code: `lib/infra/proxy/` (`credentialProxy.ts`, `destinationGuard.ts`, `httpWire.ts`, `proxyCA.ts`, `workspaceSecretRules.ts`), `lib/infra/security/` (`workspaceSecretStore.ts`, `secretSeal.ts`, `secretOpen.ts`, `workspaceSecretVaultInit.ts`), `vaultInitEntry.ts`, `lib/infra/docker/proxyRelay.ts`.
 - Related: [adr-container-per-workspace-sandbox.md](adr-container-per-workspace-sandbox.md), [adr-workspace-internet-access-toggle.md](adr-workspace-internet-access-toggle.md), [adr-workspace-domain-allowlist.md](adr-workspace-domain-allowlist.md), [prd-workspace-third-party-api-keys.md](../../../prd/accepted/prd-workspace-third-party-api-keys.md).

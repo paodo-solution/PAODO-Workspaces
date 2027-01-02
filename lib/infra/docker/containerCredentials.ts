@@ -10,7 +10,10 @@ import {
 } from "../security/workspaceSecretStore";
 import { PROXY_CA_ROOT } from "../proxy/proxyCaPaths";
 import { envArgs, type IDockerClient } from "./dockerClient";
-import { RELAY_PROXY_URL } from "./proxyRelay";
+import { mcpPrincipal } from "../proxy/mcpPrincipal";
+import { mcpProxyCredentials } from "../proxy/mcpProxyIdentity";
+import { CREDENTIAL_PROXY_ALIAS } from "./proxyNetworkManager";
+import { CREDENTIAL_PROXY_PORT, RELAY_PROXY_URL } from "./proxyRelay";
 import { createLogger } from "../logger";
 
 const log = createLogger("container");
@@ -45,12 +48,8 @@ export interface CredentialEnv {
   hasProxyCA: boolean;
 }
 
-// Env for one `docker exec`: secrets as proxy-swapped tokens (none while internet is off), plus relay
-// routing once it is up. Recomputed per command, so a new secret reaches the very next one.
-export function buildExecEnv(workspaceId: string, internetAccess: boolean, relayReady = false): Record<string, string> {
-  const secrets = internetAccess ? listSecretMeta(workspaceId) : [];
-  // Node's fetch/http(s) ignore HTTP(S)_PROXY without this. Set per exec so older containers get it too.
-  const env: Record<string, string> = { NODE_USE_ENV_PROXY: "1" };
+function secretTokens(workspaceId: string, secrets: { name: string }[]): Record<string, string> {
+  const env: Record<string, string> = {};
   for (const s of secrets) {
     // Never let a secret shadow the container's own wiring, including one stored before the rule existed.
     if (RESERVED_SECRET_NAMES.has(s.name)) {
@@ -62,6 +61,15 @@ export function buildExecEnv(workspaceId: string, internetAccess: boolean, relay
     }
     env[s.name] = proxyToken(workspaceId, s.name);
   }
+  return env;
+}
+
+// Env for one `docker exec`: secrets as proxy-swapped tokens (none while internet is off), plus relay
+// routing once it is up. Recomputed per command, so a new secret reaches the very next one.
+export function buildExecEnv(workspaceId: string, internetAccess: boolean, relayReady = false): Record<string, string> {
+  const secrets = internetAccess ? listSecretMeta(workspaceId) : [];
+  // Node's fetch/http(s) ignore HTTP(S)_PROXY without this. Set per exec so older containers get it too.
+  const env: Record<string, string> = { NODE_USE_ENV_PROXY: "1", ...secretTokens(workspaceId, secrets) };
   // git's credential helper and gh read GH_TOKEN, whatever the github.com-scoped secret is named.
   const ghSecretName = selectGithubTokenSecret(secrets);
   if (ghSecretName) env.GH_TOKEN = proxyToken(workspaceId, ghSecretName);
@@ -79,16 +87,47 @@ export function buildRunEnv(): CredentialEnv {
     // Loopback stays direct, so the workspace reaches its own servers (a dev server on :8080).
     no_proxy: LOOPBACK,
     NO_PROXY: LOOPBACK,
-    // Additive to Node's built-in roots, so the proxy CA alone is enough here.
-    NODE_EXTRA_CA_CERTS: "/etc/proxy-ca.crt",
-    // These REPLACE the default store, so they need public roots too or tunneled hosts fail to verify.
-    REQUESTS_CA_BUNDLE: COMBINED_CA_BUNDLE,
-    CURL_CA_BUNDLE: COMBINED_CA_BUNDLE,
-    SSL_CERT_FILE: COMBINED_CA_BUNDLE,
-    // git's libcurl ignores CURL_CA_BUNDLE and SSL_CERT_FILE.
-    GIT_SSL_CAINFO: COMBINED_CA_BUNDLE,
+    ...trustEnv("/etc/proxy-ca.crt", COMBINED_CA_BUNDLE),
   };
   return { envArgs: envArgs(env), hasProxyCA: true };
+}
+
+const trustEnv = (proxyCa: string, bundle: string): Record<string, string> => ({
+  // Additive to Node's built-in roots, so the proxy CA alone is enough here.
+  NODE_EXTRA_CA_CERTS: proxyCa,
+  // These REPLACE the default store, so they need public roots too or tunneled hosts fail to verify.
+  REQUESTS_CA_BUNDLE: bundle,
+  CURL_CA_BUNDLE: bundle,
+  SSL_CERT_FILE: bundle,
+  // git's libcurl ignores CURL_CA_BUNDLE and SSL_CERT_FILE.
+  GIT_SSL_CAINFO: bundle,
+});
+
+const MCP_CA = "/tmp/.proxy-ca.crt";
+const MCP_CA_BUNDLE = "/tmp/.proxy-ca-bundle.crt";
+// Runs before the server's code: its cage is read-only and throwaway, so the CA comes in by env, into /tmp.
+export const MCP_TRUST_SETUP =
+  `printf '%s' "$PAODO_PROXY_CA" > ${MCP_CA} && ` +
+  `cat /etc/ssl/certs/ca-certificates.crt ${MCP_CA} > ${MCP_CA_BUNDLE} && unset PAODO_PROXY_CA && exec "$@"`;
+
+// An online MCP server's cage env. No relay hides its proxy identity, which is why that one works only from the
+// server's own network and expires with the cage (mcpProxyIdentity.ts).
+export function buildMcpServerEnv(serverId: string, subnet: string, expiresAt: number): Record<string, string> {
+  const { username, secret } = mcpProxyCredentials(serverId, subnet, expiresAt);
+  const proxyUrl = `http://${username}:${secret}@${CREDENTIAL_PROXY_ALIAS}:${CREDENTIAL_PROXY_PORT}`;
+  const principal = mcpPrincipal(serverId);
+  return {
+    ...secretTokens(principal, listSecretMeta(principal)),
+    NODE_USE_ENV_PROXY: "1",
+    HTTP_PROXY: proxyUrl,
+    HTTPS_PROXY: proxyUrl,
+    http_proxy: proxyUrl,
+    https_proxy: proxyUrl,
+    no_proxy: LOOPBACK,
+    NO_PROXY: LOOPBACK,
+    ...trustEnv(MCP_CA, MCP_CA_BUNDLE),
+    PAODO_PROXY_CA: readFileSync(CA_CERT_PATH, "utf-8"),
+  };
 }
 
 // Writes the proxy CA in over stdin (a -v mount would resolve on the host, not this app container's

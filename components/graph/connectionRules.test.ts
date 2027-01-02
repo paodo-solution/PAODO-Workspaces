@@ -1,43 +1,79 @@
 import { describe, expect, it } from "vitest";
 import type { Edge } from "@xyflow/react";
 import { applyConnection, resolveConnection } from "./connectionRules";
-import { DRIVE_EDGE_STYLE } from "./edgeStyles";
-import { WORKSPACE_TOP_HANDLE } from "./handles";
+import { resourceEdgeStyle } from "./edgeStyles";
+import { WORKSPACE_BOTTOM_HANDLE, WORKSPACE_TOP_HANDLE } from "./handles";
+import type { ResourceKind } from "./types";
 
-const driveIds = new Set(["drive-1", "drive-2"]);
+const resourceKinds = new Map<string, ResourceKind>([
+  ["drive-1", "drive"],
+  ["drive-2", "drive"],
+  ["mcp-1", "mcp-server"],
+  ["mcp-2", "mcp-server"],
+]);
 const link = (source: string, target: string) => ({ source, target, sourceHandle: null, targetHandle: null });
 const agentEdge = (id: string, source: string, target: string): Edge => ({ id, source, target });
 
 describe("resolveConnection", () => {
   it("rejects a node linked to itself", () => {
-    const outcome = resolveConnection(link("ws-1", "ws-1"), { driveIds, edges: [] });
+    const outcome = resolveConnection(link("ws-1", "ws-1"), { resourceKinds, edges: [] });
     expect(outcome).toEqual({ kind: "rejected", message: "A node cannot connect to itself." });
   });
 
   it("rejects a drive linked to another drive", () => {
-    const outcome = resolveConnection(link("drive-1", "drive-2"), { driveIds, edges: [] });
+    const outcome = resolveConnection(link("drive-1", "drive-2"), { resourceKinds, edges: [] });
     expect(outcome).toEqual({ kind: "rejected", message: "Drives can only connect to workspaces." });
+  });
+
+  it("rejects an MCP server linked to anything but a workspace", () => {
+    for (const [source, target] of [
+      ["mcp-1", "mcp-2"],
+      ["mcp-1", "drive-1"],
+      ["drive-1", "mcp-1"],
+    ]) {
+      const outcome = resolveConnection(link(source, target), { resourceKinds, edges: [] });
+      expect(outcome).toEqual({ kind: "rejected", message: "MCP servers can only connect to workspaces." });
+    }
+  });
+
+  it("draws an MCP server link from the server, whichever end it was dragged from", () => {
+    const dragged = {
+      source: "ws-1",
+      target: "mcp-1",
+      sourceHandle: WORKSPACE_BOTTOM_HANDLE,
+      targetHandle: "mcp-server-top",
+    };
+    expect(resolveConnection(dragged, { resourceKinds, edges: [] })).toMatchObject({
+      kind: "resource-link",
+      edge: {
+        source: "mcp-1",
+        target: "ws-1",
+        sourceHandle: "mcp-server-top",
+        targetHandle: WORKSPACE_BOTTOM_HANDLE,
+        data: { kind: "mcp-server" },
+      },
+    });
   });
 
   it("rejects an agent link that closes a loop", () => {
     const edges = [agentEdge("e1", "ws-1", "ws-2"), agentEdge("e2", "ws-2", "ws-3")];
-    const outcome = resolveConnection(link("ws-3", "ws-1"), { driveIds, edges });
+    const outcome = resolveConnection(link("ws-3", "ws-1"), { resourceKinds, edges });
     expect(outcome.kind).toBe("rejected");
   });
 
   it("allows a second path to the same node, which is not a loop", () => {
     const edges = [agentEdge("e1", "ws-1", "ws-2"), agentEdge("e2", "ws-2", "ws-3")];
-    expect(resolveConnection(link("ws-1", "ws-3"), { driveIds, edges }).kind).toBe("agent-link");
+    expect(resolveConnection(link("ws-1", "ws-3"), { resourceKinds, edges }).kind).toBe("agent-link");
   });
 
   it("does not read a drive link as part of the agent DAG", () => {
-    const edges: Edge[] = [{ id: "d1", source: "drive-1", target: "ws-1", ...DRIVE_EDGE_STYLE }];
-    expect(resolveConnection(link("ws-1", "ws-2"), { driveIds, edges }).kind).toBe("agent-link");
+    const edges: Edge[] = [{ id: "d1", source: "drive-1", target: "ws-1", ...resourceEdgeStyle("drive") }];
+    expect(resolveConnection(link("ws-1", "ws-2"), { resourceKinds, edges }).kind).toBe("agent-link");
   });
 
   it("normalizes a drive link's workspace handle", () => {
-    const outcome = resolveConnection(link("drive-1", "ws-1"), { driveIds, edges: [] });
-    expect(outcome.kind === "drive-link" && outcome.edge.targetHandle).toBe(WORKSPACE_TOP_HANDLE);
+    const outcome = resolveConnection(link("drive-1", "ws-1"), { resourceKinds, edges: [] });
+    expect(outcome.kind === "resource-link" && outcome.edge.targetHandle).toBe(WORKSPACE_TOP_HANDLE);
   });
 
   it("moves an existing drive link rather than stacking a second one", () => {
@@ -48,14 +84,14 @@ describe("resolveConnection", () => {
         target: "ws-1",
         sourceHandle: "drive-top",
         targetHandle: WORKSPACE_TOP_HANDLE,
-        ...DRIVE_EDGE_STYLE,
+        ...resourceEdgeStyle("drive"),
       },
     ];
     const outcome = resolveConnection(
       { source: "drive-1", target: "ws-1", sourceHandle: "drive-bottom", targetHandle: WORKSPACE_TOP_HANDLE },
-      { driveIds, edges },
+      { resourceKinds, edges },
     );
-    expect(outcome.kind === "drive-link" && outcome.replaces).toBe("d1");
+    expect(outcome.kind === "resource-link" && outcome.replaces).toBe("d1");
     expect(applyConnection(outcome, edges)).toHaveLength(1);
   });
 
@@ -67,12 +103,12 @@ describe("resolveConnection", () => {
         target: "ws-1",
         sourceHandle: "drive-top",
         targetHandle: WORKSPACE_TOP_HANDLE,
-        ...DRIVE_EDGE_STYLE,
+        ...resourceEdgeStyle("drive"),
       },
     ];
     const outcome = resolveConnection(
       { source: "drive-1", target: "ws-1", sourceHandle: "drive-top", targetHandle: WORKSPACE_TOP_HANDLE },
-      { driveIds, edges },
+      { resourceKinds, edges },
     );
     expect(outcome.kind).toBe("ignored");
   });
@@ -80,7 +116,7 @@ describe("resolveConnection", () => {
 
 describe("applyConnection", () => {
   it("appends a drive link to a workspace it had none with", () => {
-    const outcome = resolveConnection(link("drive-1", "ws-1"), { driveIds, edges: [] });
+    const outcome = resolveConnection(link("drive-1", "ws-1"), { resourceKinds, edges: [] });
     expect(applyConnection(outcome, [])).toHaveLength(1);
   });
 

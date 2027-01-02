@@ -55,6 +55,20 @@ function PacedRow({ provider, endsAt, queueDepth }: PacedState) {
   );
 }
 
+function QueuedRow() {
+  return (
+    <div className={`${STEP_ROW} text-primary-2 mb-1.5`}>
+      <StepIcon>
+        <Spinner />
+      </StepIcon>
+      <span className="min-w-0">
+        <b>waiting for a free place</b>
+        <span className="text-text-3"> other agents are running, this one starts as soon as one finishes</span>
+      </span>
+    </div>
+  );
+}
+
 const mdComponents: Components = {
   table: ({ node: _n, ...props }) => (
     <div className="table-wrap">
@@ -243,6 +257,7 @@ export default function ChatPanel({
     streaming,
     pendingTools,
     paced,
+    queued,
     sendMessage,
     attachLive,
     loadConversation,
@@ -372,7 +387,9 @@ export default function ChatPanel({
         {streaming &&
           pendingTools === 0 &&
           !reasoningLive &&
-          (paced ? (
+          (queued ? (
+            <QueuedRow />
+          ) : paced ? (
             <PacedRow {...paced} />
           ) : (
             <div className="flex justify-start">

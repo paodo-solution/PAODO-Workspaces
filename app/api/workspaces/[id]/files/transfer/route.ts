@@ -8,12 +8,13 @@ import { changed, getFileTransfer, putFileTransfer } from "@/lib/api/fileTransfe
 import { getVersioning } from "@/lib/infra/services";
 import { createLogger } from "@/lib/infra/logger";
 import { flushSnapshotBurstStrict, snapshotWorkspaceStrict } from "@/lib/infra/git/snapshotWorkspace";
+import type { FileBackend } from "@/lib/files/backend";
 import type { PutTransferReceipt } from "@/lib/operations/files/transfer";
 
 const log = createLogger("api");
 
-function backend(id: string, dir: string) {
-  return { dir, logContext: { workspaceId: id, route: "workspace-files/transfer" } };
+function backend(id: string, dir: string): FileBackend {
+  return { space: "workspace", dir, logContext: { workspaceId: id, route: "workspace-files/transfer" } };
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {

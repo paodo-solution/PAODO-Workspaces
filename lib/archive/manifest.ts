@@ -4,7 +4,7 @@
 export const MANIFEST_MEMBER = "manifest.json";
 
 /** What the archive holds. Restore dispatches on this rather than guessing from the filename. */
-export type ArchiveKind = "workspace" | "database" | "graph" | "drives";
+export type ArchiveKind = "workspace" | "database" | "graph" | "drives" | "mcp-servers";
 
 // Per kind, since formats change independently: bumping one must not relabel another. Restore reads
 // this first.
@@ -13,6 +13,7 @@ export const SCHEMA_VERSIONS: Record<ArchiveKind | "set", number> = {
   database: 1,
   graph: 1,
   drives: 1,
+  "mcp-servers": 1,
   set: 1,
 };
 

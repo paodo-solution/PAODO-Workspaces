@@ -21,26 +21,30 @@ function deps(overrides: Partial<ConnectionListDeps> = {}): ConnectionListDeps {
       { id: "dr-1", name: "Assets" },
       { id: "dr-2", name: "Archive" },
     ],
+    mcpServers: () => [{ id: "mcp-1", name: "CRM" }],
     links: () => [],
     edges: () => [],
+    mcpLinks: () => [],
     ...overrides,
   };
 }
 
 describe("listing every connection", () => {
-  it("answers both kinds as empty lists when nothing is connected", () => {
-    expect(connectionListing(undefined, deps())).toEqual({ driveLinks: [], agentCalls: [] });
+  it("answers every kind as an empty list when nothing is connected", () => {
+    expect(connectionListing(undefined, deps())).toEqual({ driveLinks: [], agentCalls: [], mcpLinks: [] });
   });
 
   it("names both ends of each kind under the role each plays", () => {
     const d = deps({
       links: () => [link("link_1", "dr-1", "ws-1")],
       edges: () => [edge("call_1", "ws-1", "ws-2")],
+      mcpLinks: () => [{ id: "mcp_1", mcpServerId: "mcp-1", workspaceId: "ws-1" }],
     });
 
     expect(connectionListing(undefined, d)).toEqual({
       driveLinks: [{ id: "link_1", drive: { id: "dr-1", name: "Assets" }, workspace: { id: "ws-1", name: "Sales" } }],
       agentCalls: [{ id: "call_1", caller: { id: "ws-1", name: "Sales" }, callee: { id: "ws-2", name: "Billing" } }],
+      mcpLinks: [{ id: "mcp_1", mcpServer: { id: "mcp-1", name: "CRM" }, workspace: { id: "ws-1", name: "Sales" } }],
     });
   });
 
@@ -63,20 +67,26 @@ describe("listing every connection", () => {
     expect(connectionListing(undefined, d)).toEqual({
       driveLinks: [{ id: "link_1", drive: { id: "dr-gone", name: null }, workspace: { id: "ws-1", name: "Sales" } }],
       agentCalls: [{ id: "call_1", caller: { id: "ws-1", name: "Sales" }, callee: { id: "ws-gone", name: null } }],
+      mcpLinks: [],
     });
   });
 });
 
 describe("listing one workspace's connections", () => {
-  it("groups its drives, callers and callees, each row holding only the far end", () => {
+  it("groups its drives, MCP servers, callers and callees, each row holding only the far end", () => {
     const d = deps({
       links: () => [link("link_1", "dr-1", "ws-1"), link("link_2", "dr-2", "ws-2")],
       edges: () => [edge("call_1", "ws-1", "ws-2"), edge("call_2", "ws-2", "ws-1")],
+      mcpLinks: () => [
+        { id: "mcp_1", mcpServerId: "mcp-1", workspaceId: "ws-1" },
+        { id: "mcp_2", mcpServerId: "mcp-1", workspaceId: "ws-2" },
+      ],
     });
 
     expect(connectionListing("ws-1", d)).toEqual({
       workspace: { id: "ws-1", name: "Sales" },
       drives: [{ id: "link_1", drive: { id: "dr-1", name: "Assets" } }],
+      mcpServers: [{ id: "mcp_1", mcpServer: { id: "mcp-1", name: "CRM" } }],
       callers: [{ id: "call_2", caller: { id: "ws-2", name: "Billing" } }],
       callees: [{ id: "call_1", callee: { id: "ws-2", name: "Billing" } }],
     });
@@ -86,6 +96,7 @@ describe("listing one workspace's connections", () => {
     expect(connectionListing("ws-1", deps())).toEqual({
       workspace: { id: "ws-1", name: "Sales" },
       drives: [],
+      mcpServers: [],
       callers: [],
       callees: [],
     });
@@ -106,10 +117,21 @@ describe("listing one drive's connections", () => {
   });
 });
 
+describe("listing one MCP server's connections", () => {
+  it("lists the workspaces linked to it", () => {
+    const d = deps({ mcpLinks: () => [{ id: "mcp_1", mcpServerId: "mcp-1", workspaceId: "ws-2" }] });
+
+    expect(connectionListing("mcp-1", d)).toEqual({
+      mcpServer: { id: "mcp-1", name: "CRM" },
+      workspaces: [{ id: "mcp_1", workspace: { id: "ws-2", name: "Billing" } }],
+    });
+  });
+});
+
 describe("an id that names nothing", () => {
   it("is refused as not found rather than answered with an empty listing", () => {
     expect(() => connectionListing("nope", deps())).toThrowError(
-      expect.objectContaining({ code: "NOT_FOUND", message: "no workspace or drive has the id nope" }),
+      expect.objectContaining({ code: "NOT_FOUND", message: "no workspace, drive or MCP server has the id nope" }),
     );
   });
 

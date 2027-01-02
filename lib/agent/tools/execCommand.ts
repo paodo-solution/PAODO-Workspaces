@@ -9,7 +9,7 @@ import { createLogger } from "../../infra/logger";
 import { checkFreeSpace, RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import type { StreamingExecFn, ExecConfig, OutputSinkFn, BackgroundScanFn } from "../interfaces";
 import { ExecOutput } from "./execOutput";
-import { egressBlockMessage, type EgressPolicy } from "./egressBlock";
+import { egressBlockMessage, type EgressPolicy } from "@/lib/workspace/egressBlock";
 
 const schema = z.object({
   command: z.string().describe("The command."),

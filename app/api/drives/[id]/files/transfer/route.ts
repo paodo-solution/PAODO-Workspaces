@@ -6,9 +6,10 @@ import { type NextRequest, NextResponse } from "next/server";
 import { rateLimited, requireDrive } from "@/lib/api/guards";
 import { driveContentDir } from "@/lib/drives/store";
 import { getFileTransfer, putFileTransfer } from "@/lib/api/fileTransferRoutes";
+import type { FileBackend } from "@/lib/files/backend";
 
-function backend(id: string) {
-  return { dir: driveContentDir(id), logContext: { driveId: id, route: "drive-files/transfer" } };
+function backend(id: string): FileBackend {
+  return { space: "drive", dir: driveContentDir(id), logContext: { driveId: id, route: "drive-files/transfer" } };
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {

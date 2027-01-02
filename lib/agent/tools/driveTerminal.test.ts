@@ -257,7 +257,7 @@ describe("formatDriveTerminalResult", () => {
   });
 
   it("turns cage failures into errors the agent can act on", () => {
-    expect(format(result({ outcome: "busy", code: null }))).toMatch(/^Error: every drive sandbox stayed busy for 30s/);
+    expect(format(result({ outcome: "busy", code: null }))).toMatch(/^Error: .*no place freed up in 2 minutes/);
     // Whatever Docker says, a drive gone or an image missing: its text names host paths the agent must not see.
     for (const stderr of [
       "docker: Error response from daemon: cannot access path /var/lib/docker/volumes/v/_data/.drives/x: no such file or directory",

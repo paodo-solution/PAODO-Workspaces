@@ -9,6 +9,7 @@ import { signDomainCert, verifyProxySecret } from "./proxyCA";
 import { isBlockedAddress, makeGuardedLookup } from "./destinationGuard";
 import { createAuditLogger, createLogger } from "../logger";
 import { throttleLog, throttleLogWithSources } from "../logThrottle";
+import { principalOf } from "./mcpProxyIdentity";
 import { WorkspaceRuleStore } from "./workspaceRuleStore";
 import { checkAccess, type AccessDecision } from "./internetAccessPolicy";
 import { readHttpHeaders, collectBody, pipeBody, bodyMode } from "./httpWire";
@@ -307,13 +308,15 @@ export class CredentialProxy {
     socket.on("error", () => socket.destroy());
 
     const { statusLine, headers, remaining } = await readHttpHeaders(socket);
-    const auth = parseProxyAuth(headers["proxy-authorization"]);
+    const presented = parseProxyAuth(headers["proxy-authorization"]);
 
-    // Every connection must prove its workspace, or the internet-off check below could be dodged by
+    // Every connection must prove its workspace or MCP server, or the internet-off check below could be dodged by
     // omitting or spoofing the identity. Real callers get credentials in HTTP_PROXY (containerCredentials.ts).
-    if (!auth || !verifyProxySecret(auth.wsId, auth.secret)) {
+    const verified = presented !== null && verifyProxySecret(presented.wsId, presented.secret);
+    const wsId = verified ? principalOf(presented.wsId, socket.remoteAddress) : null;
+    if (!presented || wsId === null) {
       audit.warn(
-        { wsId: auth?.wsId, event: "proxy_auth_required" },
+        { wsId: presented?.wsId, event: "proxy_auth_required" },
         "refusing connection — no verified workspace identity",
       );
       socket.write("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n");
@@ -321,13 +324,13 @@ export class CredentialProxy {
       return;
     }
 
-    const rules = this.ruleStore.resolve(auth);
+    const rules = this.ruleStore.resolve(presented, wsId);
 
     // Defense in depth: an off workspace has no sidecar attached, so it only gets here through a stale
     // attachment or a redeploy race. Refused even if it has secret rules.
-    if (this.checkAccess(auth.wsId) === "internet_off") {
+    if (this.checkAccess(wsId) === "internet_off") {
       audit.warn(
-        { wsId: auth.wsId, event: "proxy_internet_access_blocked" },
+        { wsId, event: "proxy_internet_access_blocked" },
         "refusing connection — internet access is disabled for this workspace",
       );
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -340,19 +343,19 @@ export class CredentialProxy {
       const colonIdx = target.lastIndexOf(":");
       const hostname = colonIdx !== -1 ? target.slice(0, colonIdx) : target;
       const port = colonIdx !== -1 ? parseInt(target.slice(colonIdx + 1), 10) : 443;
-      if (this.refuseUnlistedHost(socket, { workspaceId: auth.wsId, hostname, port, transport: "tunnel" })) return;
+      if (this.refuseUnlistedHost(socket, { workspaceId: wsId, hostname, port, transport: "tunnel" })) return;
 
       // Only intercept TLS for hosts a secret is scoped to. Every other host (pypi, apt
       // mirrors, github…) is a straight tunnel, so package installs and clones are untouched.
       const tokenMap = tokenMapForHost(rules, hostname);
       if (tokenMap.size > 0) {
         socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        await this.handleMitm(socket, hostname, port, tokenMap, remaining, auth?.wsId);
+        await this.handleMitm(socket, hostname, port, tokenMap, remaining, wsId);
       } else {
         // SSRF guard: IP literals are checked here because net.connect skips the guarded lookup for them.
         // The 200 waits for the upstream, so a blocked target only ever sees a 403.
         if (net.isIP(hostname) && this.blockDestination(hostname)) {
-          auditBlockedDestination({ workspaceId: auth?.wsId, hostname, port, transport: "tunnel" });
+          auditBlockedDestination({ workspaceId: wsId, hostname, port, transport: "tunnel" });
           socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
           socket.destroy();
           return;
@@ -361,7 +364,7 @@ export class CredentialProxy {
         let established = false;
         upstream.on("error", (err) => {
           if (isBlockedDestinationError(err)) {
-            auditBlockedDestination({ workspaceId: auth?.wsId, hostname, port, transport: "tunnel" });
+            auditBlockedDestination({ workspaceId: wsId, hostname, port, transport: "tunnel" });
           } else {
             log.warn({ err, upstreamHost: hostname, port, established }, "proxy tunnel upstream error");
           }
@@ -381,7 +384,7 @@ export class CredentialProxy {
         });
         upstream.on("connect", () => {
           established = true;
-          const tunnel: OpenTunnel = { workspaceId: auth.wsId, hostname, port, client: socket, upstream };
+          const tunnel: OpenTunnel = { workspaceId: wsId, hostname, port, client: socket, upstream };
           this.tunnels.add(tunnel);
           const forget = () => this.tunnels.delete(tunnel);
           socket.once("close", forget);
@@ -394,7 +397,7 @@ export class CredentialProxy {
         });
       }
     } else {
-      await this.handleHttpProxy(socket, statusLine, headers, remaining, auth?.wsId);
+      await this.handleHttpProxy(socket, statusLine, headers, remaining, wsId);
     }
   }
 

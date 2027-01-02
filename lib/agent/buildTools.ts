@@ -14,10 +14,14 @@ import { CompactContextTool } from "./tools/compactContext";
 import { ExternalAgentTool } from "./tools/externalAgent";
 import { WorkspaceHistoryTool } from "./tools/workspaceHistory";
 import { driveToolset } from "./driveToolset";
+import { mcpToolset } from "./mcpToolset";
 import { isCaller } from "@/lib/agent/graph";
 import { defaultContainerManager } from "../infra/docker/defaultContainerManager";
 import { defaultDriveSandbox } from "../infra/docker/defaultDriveSandbox";
 import type { IDriveSandbox } from "../infra/docker/driveSandbox";
+import { defaultMcpServerSandbox } from "../infra/docker/defaultMcpServerSandbox";
+import { defaultMcpTerminalSandbox } from "../infra/docker/defaultMcpTerminalSandbox";
+import type { McpScriptDeps } from "@/lib/operations/mcpServers/runScript";
 import { defaultWorkspaceStore } from "@/lib/infra/workspace/registry";
 import { getVersioning } from "../infra/services";
 import { recordAptPackages } from "../infra/aptRecipe";
@@ -80,10 +84,15 @@ export function buildTools(
     /** Stable conversation scope used by providers with explicit prefix-cache keys. */
     cacheScopeId?: string;
     driveSandbox?: IDriveSandbox;
+    mcpSandboxes?: McpScriptDeps;
   } = {},
 ) {
   const containers = deps.containers ?? defaultContainerManager;
   const drives = driveToolset(workspaceId, workspaceDir, deps.driveSandbox ?? defaultDriveSandbox);
+  const mcp = mcpToolset(
+    workspaceId,
+    deps.mcpSandboxes ?? { terminal: defaultMcpTerminalSandbox, servers: defaultMcpServerSandbox },
+  );
   const store = deps.store ?? defaultWorkspaceStore;
   const versioning = deps.versioning ?? getVersioning();
   const model = buildModel(config, {
@@ -120,6 +129,7 @@ export function buildTools(
     // Only a caller (a workspace with outgoing edges) gets it, so a pure callee never sees external_agent.
     ...(isCaller(workspaceId) ? [new ExternalAgentTool(workspaceId, store, containers, config)] : []),
     ...drives,
+    ...mcp,
   ];
 
   const toolMap: Record<string, (typeof tools)[number]> = Object.fromEntries(tools.map((t) => [t.name, t]));

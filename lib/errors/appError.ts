@@ -31,6 +31,10 @@ export const ERROR_CODES = {
   // Drive names are unique by folded key: agent tools address drives by name and download them to
   // downloads/<drive-name>/.
   DRIVE_NAME_CONFLICT: "DRIVE_NAME_CONFLICT",
+  MCP_SERVER_NAME_INVALID: "MCP_SERVER_NAME_INVALID",
+  MCP_SERVER_NAME_CONFLICT: "MCP_SERVER_NAME_CONFLICT",
+  /** The files sent would leave the server incomplete, so none was saved. `details.problems` lists what to fix. */
+  MCP_SERVER_FILES_INVALID: "MCP_SERVER_FILES_INVALID",
   SCHEDULE_INVALID: "SCHEDULE_INVALID",
   CREDENTIAL_ALREADY_CONFIGURED: "CREDENTIAL_ALREADY_CONFIGURED",
   CREDENTIAL_NOT_CONFIGURED: "CREDENTIAL_NOT_CONFIGURED",
@@ -85,6 +89,11 @@ export function requireString(
 ): string {
   if (typeof value !== "string") throw fail(`${field} must be a string`);
   return value;
+}
+
+/** Runs `validate` only when `value` was supplied — the update contract's "omitted means unchanged" rule. */
+export function ifDefined<T, R>(value: T | undefined, validate: (value: T) => R): R | undefined {
+  return value === undefined ? undefined : validate(value);
 }
 
 // The "id/name is required" guard. Non-strings are refused, not coerced, so a wrong type is a bad

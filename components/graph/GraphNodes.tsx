@@ -1,9 +1,10 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { McpIcon } from "@/components/shared/McpIcon";
 import { WORKSPACE_BOTTOM_HANDLE, WORKSPACE_TOP_HANDLE } from "./handles";
 import { useIsWorkspaceRunning } from "./runningWorkspaces";
 import { nodeData } from "./types";
 
-// The two node types the canvas renders, both pure presentation over the `data` React Flow hands
+// The node types the canvas renders, all pure presentation over the `data` React Flow hands
 // them. They share one card (icon + name + description) and differ only in icon and handles.
 function NodeCard({
   icon,
@@ -120,13 +121,36 @@ const DriveIcon = () => (
   </svg>
 );
 
-// Two source handles let you start a drive->workspace link from either side; the edges float
+// Two source handles let you start a link to a workspace from either side; the edges float
 // (anchor to the nearest border), so two are enough.
+const ResourceHandles = ({ prefix }: { prefix: string }) => (
+  <>
+    <Handle id={`${prefix}-top`} type="source" position={Position.Top} className="graph-handle" />
+    <Handle id={`${prefix}-bottom`} type="source" position={Position.Bottom} className="graph-handle" />
+  </>
+);
+
 export function DriveNode(props: NodeProps) {
   return (
     <NodeCard {...cardProps(props)} icon={<DriveIcon />} title="Open drive" className="cursor-pointer">
-      <Handle id="drive-top" type="source" position={Position.Top} className="graph-handle" />
-      <Handle id="drive-bottom" type="source" position={Position.Bottom} className="graph-handle" />
+      <ResourceHandles prefix="drive" />
+    </NodeCard>
+  );
+}
+
+export function McpServerNode(props: NodeProps) {
+  return (
+    <NodeCard
+      {...cardProps(props)}
+      icon={
+        <span className="text-text">
+          <McpIcon size={26} />
+        </span>
+      }
+      title="Open MCP server"
+      className="cursor-pointer"
+    >
+      <ResourceHandles prefix="mcp-server" />
     </NodeCard>
   );
 }

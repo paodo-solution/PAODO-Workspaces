@@ -5,6 +5,7 @@ describe("minting a connection id", () => {
   it("marks which graph the id belongs to", () => {
     expect(mintConnectionId("link")).toMatch(/^link_/);
     expect(mintConnectionId("call")).toMatch(/^call_/);
+    expect(mintConnectionId("mcp")).toMatch(/^mcp_/);
   });
 
   it("does not repeat itself", () => {
@@ -15,6 +16,7 @@ describe("minting a connection id", () => {
   it("mints what it recognises", () => {
     expect(connectionKind(mintConnectionId("link"))).toBe("link");
     expect(connectionKind(mintConnectionId("call"))).toBe("call");
+    expect(connectionKind(mintConnectionId("mcp"))).toBe("mcp");
   });
 });
 
@@ -28,7 +30,7 @@ describe("reading a connection id", () => {
     expect(connectionKind("link_")).toBeNull();
   });
 
-  it("does not accept a prefix that is not one of the two", () => {
+  it("does not accept a prefix that is not one of them", () => {
     expect(connectionKind("edge_b6b8b4f1")).toBeNull();
     expect(connectionKind("")).toBeNull();
   });

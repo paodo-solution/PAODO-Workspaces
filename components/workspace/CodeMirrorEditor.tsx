@@ -208,9 +208,10 @@ interface Props {
   value: string;
   onChange: (value: string) => void;
   filePath: string;
+  readOnly?: boolean;
 }
 
-export default function CodeMirrorEditor({ value, onChange, filePath }: Props) {
+export default function CodeMirrorEditor({ value, onChange, filePath, readOnly }: Props) {
   const extensions = useMemo(
     () => [...languageFor(filePath), Prec.highest(syntaxHighlighting(githubSyntax))],
     [filePath],
@@ -220,6 +221,7 @@ export default function CodeMirrorEditor({ value, onChange, filePath }: Props) {
     <CodeMirror
       value={value}
       onChange={onChange}
+      readOnly={readOnly}
       extensions={extensions}
       theme={editorTheme}
       height="100%"

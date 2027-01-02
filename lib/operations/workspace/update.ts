@@ -1,26 +1,19 @@
 // The one workspace update path for every trigger (UI, REST, CLI, MCP). Field rules live in their capabilities;
 // this validates the whole request first, applies in a fixed order, and reports what landed.
+import { ifDefined } from "@/lib/errors/appError";
 import { getStore } from "@/lib/infra/services";
 import type { ReasoningEffort } from "@/lib/models/llmSelection";
 import { metadataWrites, validateMetadata, type MetadataWriter, type WorkspaceMetadataInput } from "./metadata";
 import { currentModelSelection, publicModelSelection, type WorkspaceLookup } from "./read";
-import { setChannelEnabled, validateChannelEnabled, type ChannelCredentials } from "./access";
 import {
-  setDomainAllowlist,
-  setInternetAccess,
   validateAllowedDomains,
   validateDomainRestriction,
   validateInternetAccess,
-  type EgressServices,
-  type EgressWriter,
-} from "./egress";
-import {
-  storeWorkspaceSecret,
-  validateSecret,
-  type SecretStore,
-  type ThirdPartySecret,
-  type WorkspaceSecretInput,
-} from "./secrets";
+} from "@/lib/operations/egressSettings";
+import { validateSecret, type SecretInput } from "@/lib/operations/secrets";
+import { setChannelEnabled, validateChannelEnabled, type ChannelCredentials } from "./access";
+import { setDomainAllowlist, setInternetAccess, type EgressServices, type EgressWriter } from "./egress";
+import { storeWorkspaceSecret, type SecretStore, type ThirdPartySecret } from "./secrets";
 import { WorkspaceUpdateFailure } from "./errors";
 import { egressWarning } from "@/lib/workspace/domain";
 
@@ -41,11 +34,6 @@ export const WORKSPACE_UPDATABLE_FIELDS = [
   "reasoningEffort",
 ] as const;
 
-/** Runs `validate` only when `value` was supplied — the update contract's "omitted means unchanged" rule. */
-function ifDefined<T, R>(value: T | undefined, validate: (value: T) => R): R | undefined {
-  return value === undefined ? undefined : validate(value);
-}
-
 /** One result field, present only when `value` was set — so a typo'd key fails to compile instead of silently vanishing. */
 function field<K extends keyof WorkspaceUpdateValues>(
   key: K,
@@ -62,7 +50,7 @@ export type UpdateWorkspaceInput = WorkspaceMetadataInput & {
   allowedDomains?: string[];
   workspaceApiAccess?: boolean;
   workspaceMcpAccess?: boolean;
-  secret?: WorkspaceSecretInput;
+  secret?: SecretInput;
 };
 
 export interface UpdateWorkspaceResult {

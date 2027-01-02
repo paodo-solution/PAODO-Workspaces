@@ -11,7 +11,16 @@ import { AppError } from "@/lib/errors/appError";
 import { readTransferEntries } from "@/lib/files/entries";
 import { Fanout, MAX_CONCURRENT_WALKS, openFileLimiter, settleAll, type Semaphore } from "@/lib/files/fdLimit";
 import { ignoreRuleFor } from "@/lib/files/ignore";
-import { RootedFsError, adoptFile, ensureDir, openDir, statEntry, withDir, type RootedDir } from "@/lib/files/rootedFs";
+import {
+  RootedFsError,
+  adoptFile,
+  ensureDir,
+  openDir,
+  readFile,
+  statEntry,
+  withDir,
+  type RootedDir,
+} from "@/lib/files/rootedFs";
 import { MAX_TRANSFER_BYTES, MAX_TRANSFER_ENTRIES, MAX_UPLOAD_BYTES } from "@/lib/uploads/limits";
 import { checkFreeSpace, RESERVED_FREE_BYTES } from "@/lib/infra/storage/diskSpace";
 import { fileSystemAppError, fileSystemCall } from "./errors";
@@ -43,6 +52,17 @@ export interface PutTransferReceipt {
   overwritten: string[];
   ignored: string[];
 }
+
+/** The destination as a transfer would leave it, before anything is applied. */
+export interface TransferPreview {
+  /** One file, or null when there is none. */
+  read(relPath: string): Promise<Buffer | null>;
+  /** The whole tree, into a folder that does not exist yet. */
+  copyTo(dir: string): Promise<void>;
+}
+
+/** Refuses a transfer by throwing. `folder` is where a folder lands, "" for the root, and absent for one file. */
+export type TransferCheck = (after: TransferPreview, folder?: string) => Promise<void>;
 
 export class TransferApplyError extends Error {
   constructor(
@@ -358,6 +378,26 @@ async function existingType(rootDir: string, relPath: string): Promise<ExistingT
   }
 }
 
+/** The tree as deleting one entry would leave it. Throws when there is no such entry. */
+export async function previewRemoval(rootDir: string, removed: string): Promise<TransferPreview> {
+  await fileSystemCall(removed, () => statEntry(rootDir, removed));
+  const root = await fs.realpath(rootDir);
+  const isRemoved = (relPath: string) => relPath === removed || relPath.startsWith(`${removed}/`);
+  return {
+    read: async (relPath) => {
+      if (isRemoved(relPath)) return null;
+      if ((await fileSystemCall(relPath, () => existingType(rootDir, relPath), "read")) !== "file") return null;
+      return fileSystemCall(relPath, () => readFile(rootDir, relPath), "read");
+    },
+    copyTo: (dir) =>
+      fs.cp(root, dir, {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (source) => !isRemoved(path.relative(root, source)),
+      }),
+  };
+}
+
 function targetPath(sourceType: "file" | "directory", dest: string, relPath: string): string {
   if (sourceType === "file") return dest;
   if (dest === "") return relPath;
@@ -370,7 +410,7 @@ export async function putTransfer(
   rootDir: string,
   destValue: unknown,
   body: Readable,
-  options: { beforeApply?: () => Promise<void> } = {},
+  options: { beforeApply?: () => Promise<void>; check?: TransferCheck } = {},
 ): Promise<PutTransferReceipt> {
   const root = await fs.realpath(rootDir);
   const stageDir = await fs.mkdtemp(path.join(path.dirname(root), ".paodo-transfer-"));
@@ -402,6 +442,24 @@ export async function putTransfer(
       return a.targetRel.split("/").length - b.targetRel.split("/").length;
     });
 
+    const after: TransferPreview = {
+      read: async (relPath) => {
+        const sent = planned.find((item) => item.type === "file" && item.targetRel === relPath);
+        if (sent) return fs.readFile(sent.hostPath);
+        if ((await fileSystemCall(relPath, () => existingType(rootDir, relPath), "read")) !== "file") return null;
+        return fileSystemCall(relPath, () => readFile(rootDir, relPath), "read");
+      },
+      // Links are copied as links. The preflight above refused every path that goes through one.
+      copyTo: async (dir) => {
+        await fs.cp(root, dir, { recursive: true, verbatimSymlinks: true });
+        for (const item of planned) {
+          const target = path.join(dir, item.targetRel);
+          await fs.mkdir(item.type === "directory" ? target : path.dirname(target), { recursive: true });
+          if (item.type === "file") await fs.copyFile(item.hostPath, target);
+        }
+      },
+    };
+    await options.check?.(after, staged.sourceType === "directory" ? dest : undefined);
     await options.beforeApply?.();
 
     try {

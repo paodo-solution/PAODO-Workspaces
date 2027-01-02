@@ -66,6 +66,8 @@ export function useAgentStream(workspaceId: string, conversationId: string | nul
   // Why the run has gone quiet, when it has. Transient state rather than a transcript entry: a
   // 30-turn run on a throttled model would otherwise leave 30 permanent notices behind it.
   const [paced, setPaced] = useState<PacedState | null>(null);
+  // Waiting for a free place: the run has not started yet.
+  const [queued, setQueued] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   // Bumped by detach() so an in-flight reconnect loop can tell that the viewer moved on (tab
   // switch, conversation change) and stop rebuilding a transcript nobody is looking at.
@@ -234,6 +236,8 @@ export function useAgentStream(workspaceId: string, conversationId: string | nul
               queueDepth: event.queueDepth,
               endsAt: Date.now() + event.waitMs,
             });
+          } else if (event.type === "queued") {
+            setQueued(event.waiting);
           } else if (event.type === "tool_start") {
             // Network events can beat the next scheduled repaint. Commit the model's preamble before
             // adding its tool row so the completed usage badge can precede the whole group.
@@ -296,6 +300,7 @@ export function useAgentStream(workspaceId: string, conversationId: string | nul
           setStreaming(false);
           setPendingTools(0);
           setPaced(null);
+          setQueued(false);
           if (!wasAborted) onTurnCompleteRef.current?.();
         }
       }
@@ -435,6 +440,7 @@ export function useAgentStream(workspaceId: string, conversationId: string | nul
     streaming: streaming || reconnecting,
     pendingTools,
     paced,
+    queued,
     sendMessage,
     attachLive,
     loadConversation,

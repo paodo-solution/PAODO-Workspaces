@@ -3,20 +3,27 @@
 
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import forge from "node-forge";
-import { mkdirSync, mkdtempSync, writeFileSync } from "fs";
+import { createHmac } from "crypto";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { ensureCA, deriveProxySecret, verifyProxySecret, signDomainCert } from "./proxyCA";
 
 // ensureCA generates the host-only HMAC key into the CA dir it is given. Point it at a throwaway dir so
 // the test never touches real key material.
+const CA_DIR = mkdtempSync(path.join(tmpdir(), "proxy-ca-test-"));
 beforeAll(() => {
-  ensureCA(mkdtempSync(path.join(tmpdir(), "proxy-ca-test-")));
+  ensureCA(CA_DIR);
 });
 
 describe("proxy secret derivation", () => {
   it("is stable for a given workspace id", () => {
     expect(deriveProxySecret("ws-a")).toBe(deriveProxySecret("ws-a"));
+  });
+
+  it("never changes for workspaces, whose containers and proxy may not be updated together", () => {
+    const key = readFileSync(path.join(CA_DIR, "proxy-hmac.key"));
+    expect(deriveProxySecret("ws-a")).toBe(createHmac("sha256", key).update("ws-a").digest("hex"));
   });
 
   it("differs between workspaces", () => {

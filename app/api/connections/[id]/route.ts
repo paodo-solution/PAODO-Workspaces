@@ -1,4 +1,4 @@
-// DELETE removes one connection of either kind; the id itself says which graph holds it.
+// DELETE removes one connection of any kind; the id itself says which graph holds it.
 import { NextResponse, type NextRequest } from "next/server";
 import { appErrorResponse, errorResponse } from "@/lib/api/errorResponse";
 import { createLogger } from "@/lib/infra/logger";

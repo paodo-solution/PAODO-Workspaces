@@ -103,6 +103,31 @@ describe("workspace deletion cascade", () => {
     expect(fs.existsSync(paths.workspaceAptRecipeFile(ws.id))).toBe(false);
   });
 
+  it("unlinks the deleted workspace from MCP servers, and no other", async () => {
+    const { workspaces, operations, deletion } = await freshModules();
+    const links = await import("../../mcpServers/connections");
+    const doomed = await workspaces.defaultWorkspaceStore.createWorkspace("linked-ws");
+    const survivor = await workspaces.defaultWorkspaceStore.createWorkspace("other-linked-ws");
+    for (const { id } of [doomed, survivor]) links.connectMcpServer({ mcpServerId: "crm", workspaceId: id });
+
+    await operations.deleteWorkspace(doomed.id, deletion.workspaceDeleteDeps());
+
+    expect(links.listMcpServerConnections().map((link) => link.workspaceId)).toEqual([survivor.id]);
+  });
+
+  it("deletes a workspace even when the MCP server links cannot be read", async () => {
+    const { workspaces, operations, deletion } = await freshModules();
+    const ws = await workspaces.defaultWorkspaceStore.createWorkspace("unreadable-links-ws");
+    const file = path.join(ROOT, ".mcp-server-connections.json");
+    fs.writeFileSync(file, "[{");
+    try {
+      await operations.deleteWorkspace(ws.id, deletion.workspaceDeleteDeps());
+      expect(workspaces.defaultWorkspaceStore.getWorkspace(ws.id)).toBeUndefined();
+    } finally {
+      fs.rmSync(file);
+    }
+  });
+
   it("deletes a workspace that never had a schedule without error", async () => {
     const { workspaces, schedules, operations, deletion } = await freshModules();
     const ws = await workspaces.defaultWorkspaceStore.createWorkspace("unscheduled-ws");

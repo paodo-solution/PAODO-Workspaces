@@ -5,6 +5,8 @@ import path from "path";
 import { MAX_AGENTS_MD_BYTES } from "../infra/limits";
 import { createLogger } from "../infra/logger";
 import { getDrivesForWorkspace, formatDriveLine } from "@/lib/drives/store";
+import { formatServerForPrompt } from "@/lib/mcpServers/files";
+import { getMcpServersForWorkspace, mcpServerDir } from "@/lib/mcpServers/store";
 import { listSecretMeta } from "../infra/security/workspaceSecretStore";
 import { getContainers, getStore } from "../infra/services";
 import { AGENTS_MD_TEMPLATE } from "../infra/workspace/scaffold";
@@ -16,6 +18,7 @@ export interface WorkspacePromptInputs {
   agentsContent?: string;
   networkInfo?: string;
   drivesInfo?: string;
+  mcpServersInfo?: string;
   secretsInfo?: string;
   backgroundTasksInfo?: string;
 }
@@ -88,6 +91,13 @@ ${list}
 To hand work to another agent, pass the drive id and the path, not the content.`;
 }
 
+function buildMcpServersInfo(workspaceId: string): string | undefined {
+  const servers = getMcpServersForWorkspace(workspaceId);
+  if (!servers.length) return undefined;
+  const blocks = servers.map(({ id, name }) => formatServerForPrompt(name, mcpServerDir(id)));
+  return ["# Connected MCP servers (mcp_terminal)", ...blocks].join("\n\n");
+}
+
 function buildSecretsInfo(workspaceId: string): string | undefined {
   // No network means nothing for the proxy to inject into, so don't document secrets.
   const ws = getStore().getWorkspace(workspaceId);
@@ -121,6 +131,7 @@ export function buildWorkspacePromptInputs(workspaceId: string, workspaceDir: st
     agentsContent: readAgentsMd(workspaceDir),
     networkInfo: buildNetworkInfo(workspaceId),
     drivesInfo: buildDrivesInfo(workspaceId),
+    mcpServersInfo: buildMcpServersInfo(workspaceId),
     secretsInfo: buildSecretsInfo(workspaceId),
     backgroundTasksInfo: buildBackgroundTasksInfo(workspaceId),
   };

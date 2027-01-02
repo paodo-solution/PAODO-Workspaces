@@ -6,24 +6,30 @@ import { CONTAINER_PREFIX, networkName, workspaceIdFromContainerName } from "./n
 
 const log = createLogger("container");
 
-const CREDENTIAL_PROXY_ALIAS = process.env.CREDENTIAL_PROXY_ALIAS ?? "credproxy";
-const CREDENTIAL_PROXY_CONTAINER = process.env.CREDENTIAL_PROXY_CONTAINER ?? "paodo_ws_credproxy";
+export const CREDENTIAL_PROXY_ALIAS = process.env.CREDENTIAL_PROXY_ALIAS ?? "credproxy";
+export const CREDENTIAL_PROXY_CONTAINER = process.env.CREDENTIAL_PROXY_CONTAINER ?? "paodo_ws_credproxy";
+
+/** Joins the sidecar to a network under its alias. Idempotent; answers Docker's error, or null. */
+export async function connectProxy(docker: IDockerClient, network: string): Promise<string | null> {
+  const r = await docker.cmd(
+    "network",
+    "connect",
+    "--alias",
+    CREDENTIAL_PROXY_ALIAS,
+    network,
+    CREDENTIAL_PROXY_CONTAINER,
+  );
+  return r.code === 0 || /already (exists|connected)/i.test(r.stderr) ? null : r.stderr;
+}
 
 export class ProxyNetworkManager {
   constructor(private docker: IDockerClient) {}
 
   // Attaches the sidecar so `${CREDENTIAL_PROXY_ALIAS}` resolves to the proxy. Idempotent.
   async attach(workspaceId: string): Promise<void> {
-    const r = await this.docker.cmd(
-      "network",
-      "connect",
-      "--alias",
-      CREDENTIAL_PROXY_ALIAS,
-      networkName(workspaceId),
-      CREDENTIAL_PROXY_CONTAINER,
-    );
-    if (r.code !== 0 && !/already (exists|connected)/i.test(r.stderr)) {
-      log.warn({ workspaceId, stderr: r.stderr }, "failed to attach credential proxy to workspace network");
+    const stderr = await connectProxy(this.docker, networkName(workspaceId));
+    if (stderr !== null) {
+      log.warn({ workspaceId, stderr }, "failed to attach credential proxy to workspace network");
     }
   }
 

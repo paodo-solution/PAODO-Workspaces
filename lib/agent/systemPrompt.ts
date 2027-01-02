@@ -46,14 +46,14 @@ export function buildSystemPrompt(
   promptConfig: PromptConfig,
   inputs: WorkspacePromptInputs = {},
 ): SystemMessage {
-  const { agentsContent, drivesInfo, secretsInfo, backgroundTasksInfo, networkInfo } = inputs;
+  const { agentsContent, drivesInfo, mcpServersInfo, secretsInfo, backgroundTasksInfo, networkInfo } = inputs;
   const date = new Date().toDateString();
 
   const agentsSection = agentsContent?.trim() ?? "";
   const agentsBlock = agentsSection ? `# /workspace/AGENTS.md\n${agentsSection}\n\n` : "";
 
   // Network status leads: whether the network and apt_install exist should shape every other decision.
-  const dynamicContext = `${networkInfo ? networkInfo + "\n\n" : ""}${drivesInfo ? drivesInfo + "\n\n" : ""}${secretsInfo ? secretsInfo + "\n\n" : ""}${backgroundTasksInfo ? backgroundTasksInfo + "\n\n" : ""}${agentsBlock}Workspace: ${workspaceName} · Today: ${date}`;
+  const dynamicContext = `${networkInfo ? networkInfo + "\n\n" : ""}${drivesInfo ? drivesInfo + "\n\n" : ""}${mcpServersInfo ? mcpServersInfo + "\n\n" : ""}${secretsInfo ? secretsInfo + "\n\n" : ""}${backgroundTasksInfo ? backgroundTasksInfo + "\n\n" : ""}${agentsBlock}Workspace: ${workspaceName} · Today: ${date}`;
 
   return new SystemMessage({
     content: [

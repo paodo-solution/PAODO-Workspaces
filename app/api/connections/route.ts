@@ -1,4 +1,4 @@
-// GET lists connections of both kinds, whole or `?for=<id>`; POST connects two ids, whichever two they
+// GET lists connections of every kind, whole or `?for=<id>`; POST connects two ids, whichever two they
 // are. The per-graph routes stay for the editor, which sends handles and positions.
 import { NextResponse, type NextRequest } from "next/server";
 import { appErrorResponse, errorResponse, readJsonObject } from "@/lib/api/errorResponse";

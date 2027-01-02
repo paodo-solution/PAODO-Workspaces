@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { providerAvailabilityEnv, SUPPORTED_PROVIDERS } from "@/lib/agent/buildModel";
 import { updateWorkspace, type UpdateWorkspaceDeps, type UpdateWorkspaceStore } from "./update";
 import type { ChannelCredentials } from "./access";
-import { MAX_ALLOWED_DOMAINS, type EgressServices } from "./egress";
+import { MAX_ALLOWED_DOMAINS } from "@/lib/operations/egressSettings";
+import type { EgressServices } from "./egress";
 import type { SecretStore } from "./secrets";
 import type { Workspace } from "@/lib/workspace/types";
 

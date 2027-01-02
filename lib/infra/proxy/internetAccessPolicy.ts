@@ -6,6 +6,7 @@ import { PROXY_CA_ROOT } from "./proxyCaPaths";
 import { atomicSaveJson, readJson } from "../jsonPersist";
 import { globalSingleton } from "../globalSingleton";
 import { createLogger } from "../logger";
+import { isMcpPrincipal } from "./mcpPrincipal";
 import type { DomainAllowlist } from "../../workspace/types";
 import { enforcedDomains, isHostAllowed } from "../../workspace/domain";
 
@@ -14,21 +15,23 @@ const log = createLogger("internetAccessPolicy");
 const FILE = path.join(PROXY_CA_ROOT, "internet-access.json");
 export const INTERNET_ACCESS_POLICY_FILE = FILE;
 
-// wsId -> false (internet off) or the hosts it may reach (restricted). Sparse: an absent key means open,
-// matching WorkspaceMetadata.internetAccess's default.
-type Entry = false | string[];
+// id -> false (internet off), true (open) or the hosts it may reach (restricted). Sparse: an absent key means
+// open for a workspace, matching WorkspaceMetadata.internetAccess's default, and off for an MCP server.
+type Entry = boolean | string[];
 type Store = Record<string, Entry>;
 
 // Fixed reference, shared across every module instance via globalSingleton — mutated in place
 // everywhere below (never reassigned) so all instances keep seeing the same state.
 const store: Store = globalSingleton<Store>("internetAccessPolicy", () => readJson<Store>(FILE, {}));
 
-// Off wins over the allowlist; an unrestricted list writes nothing, a restricted empty one writes [] (no host).
+const defaultEntry = (id: string): boolean => !isMcpPrincipal(id);
+
+// Off wins over the allowlist; what matches the id's default writes nothing, a restricted empty one writes [] (no host).
 // Re-enabling internet access therefore brings back exactly the restriction the workspace had.
-function entryFor(enabled: boolean, allowlist?: DomainAllowlist): Entry | undefined {
-  if (!enabled) return false;
+function entryFor(id: string, enabled: boolean, allowlist?: DomainAllowlist): Entry | undefined {
   const domains = enforcedDomains(allowlist);
-  return domains ? [...domains] : undefined;
+  const entry = enabled && domains ? [...domains] : enabled;
+  return entry === defaultEntry(id) ? undefined : entry;
 }
 
 function putEntry(wsId: string, entry: Entry | undefined): void {
@@ -39,7 +42,7 @@ function putEntry(wsId: string, entry: Entry | undefined): void {
 // A failed save restores the old entry, or the next save for any workspace would persist this one anyway.
 export function setInternetAccessPolicy(wsId: string, enabled: boolean, allowlist?: DomainAllowlist): void {
   const previous = store[wsId];
-  putEntry(wsId, entryFor(enabled, allowlist));
+  putEntry(wsId, entryFor(wsId, enabled, allowlist));
   try {
     atomicSaveJson(FILE, store);
   } catch (err) {
@@ -53,7 +56,7 @@ export function setInternetAccessPolicy(wsId: string, enabled: boolean, allowlis
 }
 
 export function isInternetAccessEnabled(wsId: string): boolean {
-  return store[wsId] !== false;
+  return (store[wsId] ?? defaultEntry(wsId)) !== false;
 }
 
 /** The exact hosts a restricted workspace may reach, or null when it isn't restricted. */
@@ -77,7 +80,7 @@ export function deleteInternetAccessPolicy(wsId: string): void {
   atomicSaveJson(FILE, store);
 }
 
-/** A workspace as the registry records it. The registry is the primary record; this file mirrors it. */
+/** A workspace, or an MCP server under its principal, as its registry records it. The registry is the primary record; this file mirrors it. */
 export interface InternetAccessRecord {
   id: string;
   internetAccess?: boolean;
@@ -86,12 +89,12 @@ export interface InternetAccessRecord {
 
 const sameEntry = (a: Entry | undefined, b: Entry | undefined) => JSON.stringify(a) === JSON.stringify(b);
 
-// Rebuilds the mirror from the registry at startup: a missing entry reads as open, so a stale mirror
-// fails open. Throws if the file can't be written and read back, which startup treats as fatal.
+// Rebuilds the mirror from the registries at startup: a workspace's missing entry reads as open, so a stale
+// mirror fails open. Throws if the file can't be written and read back, which startup treats as fatal.
 export function reconcileInternetAccessPolicy(workspaces: InternetAccessRecord[]): void {
   const expected = new Map<string, Entry>();
   for (const w of workspaces) {
-    const entry = entryFor(w.internetAccess !== false, w.domainAllowlist);
+    const entry = entryFor(w.id, w.internetAccess ?? defaultEntry(w.id), w.domainAllowlist);
     if (entry !== undefined) expected.set(w.id, entry);
   }
   const restored = [...expected].filter(([id, entry]) => !sameEntry(store[id], entry)).map(([id]) => id);
