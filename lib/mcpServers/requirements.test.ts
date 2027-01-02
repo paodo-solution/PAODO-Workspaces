@@ -112,6 +112,9 @@ describe("requireCompleteFiles", () => {
   it("refuses a schema that is not one, and accepts both common dialects", async () => {
     const wrong = await ofTool({ inputSchema: { type: "object", properties: { a: { type: "text" } } } });
     expect(wrong[0]).toContain("inputSchema is not a valid JSON Schema");
+    expect(await ofTool({ inputSchema: { $async: true, ...EXAMPLE_TOOL.inputSchema } })).toEqual([
+      "inputSchema is not a valid JSON Schema: $async is not supported",
+    ]);
     for (const $schema of ["https://json-schema.org/draft/2020-12/schema", "http://json-schema.org/draft-07/schema#"]) {
       expect(await ofTool({ inputSchema: { ...EXAMPLE_TOOL.inputSchema, $schema } })).toEqual([]);
     }

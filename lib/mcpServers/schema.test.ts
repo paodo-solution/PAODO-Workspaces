@@ -25,6 +25,14 @@ describe("toolSchemaValidator", () => {
     for (let i = 0; i < 2; i += 1) expect(() => toolSchemaValidator({ type: "nope" })).toThrow();
   });
 
+  it("refuses an asynchronous schema, at its root or inside", () => {
+    const schema = numberUpTo(1);
+    expect(() => toolSchemaValidator({ $async: true, ...schema })).toThrow("$async is not supported");
+    expect(() => toolSchemaValidator({ type: "object", properties: { a: { $async: true, ...schema } } })).toThrow(
+      /async/,
+    );
+  });
+
   it("still works after a check stopped midway", () => {
     const schema = { type: "object", properties: { a: { type: "string", pattern: "^(a+)+$" } } };
     expect(() => matchesSchema(toolSchemaValidator(schema), { a: `${"a".repeat(50)}!` })).toThrow(/timed out/);

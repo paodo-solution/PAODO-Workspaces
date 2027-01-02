@@ -6,6 +6,8 @@ import { MCP_SCHEMA_CHECK_TIMEOUT_MS, MCP_SCHEMAS_KEPT } from "../infra/limits";
 
 /** Throws when the schema is broken. The 2020-12 dialect is MCP's default; draft-07 is common too. */
 export function compileToolSchema(schema: Record<string, unknown>): ValidateFunction {
+  // Ajv would answer with a promise, and the refusal nobody awaits would stop the whole app.
+  if (schema.$async) throw new Error("$async is not supported");
   const ajv = new Ajv2020({ allErrors: true, strict: false, logger: false });
   ajv.addMetaSchema(draft7);
   return ajv.compile(schema);
