@@ -299,17 +299,17 @@ function describe() {
         `${MAX_TITLE_LENGTH} characters, a description, an inputSchema and an outputSchema, where every value has a type.`,
       [RUN_FILE]:
         "Exports tools, an object with one function per tool, under the same name. It gets the arguments as one " +
-        "object and returns plain data matching outputSchema; what it throws is what the agent reads.",
-      code:
-        "TypeScript run by Node with types removed, so no enum or namespace. Nothing is installed: use Node's own " +
-        'modules and files pushed beside it, imported with their extension, e.g. "./lib/dates.ts".',
+        "object and returns plain data matching outputSchema; what it throws is what the agent reads. Run by Node, it " +
+        "can start scripts in other languages. No package is installed: standard libraries only.",
+      // Kept for CLIs that still print it; run.ts now says the same. Drop with the next version.
+      code: "Run by Node, it can start scripts in other languages. No package is installed: standard libraries only.",
       checks:
         "A push is checked whole, with the files already there, and run.ts is loaded. Anything missing refuses it, " +
         "lists every problem and saves nothing. A server's folder is refused anywhere but at the root. A deletion " +
         "that would leave the server incomplete is refused too.",
       secrets:
-        "Names and domains only. A value is entered in the PAODO UI, never here. A secret named API_KEY is " +
-        "process.env.API_KEY in run.ts, and works only in calls to its domains, with internetAccess on.",
+        "Added by the user in the PAODO UI, never written in the code. In run.ts, send a secret named API_KEY as " +
+        "process.env.API_KEY, unchanged, over HTTPS, to its domains only. Needs internetAccess on.",
       limits:
         `${MCP_TOOL_TIMEOUT_MS / 1000} seconds per call, ${MCP_SERVER_MEMORY.toUpperCase()}B of memory and ` +
         `${MCP_TOOL_MAX_RESULT_BYTES / (1024 * 1024)} MB per answer. The server's own folder is read-only, and nothing ` +
