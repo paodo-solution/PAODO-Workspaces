@@ -231,6 +231,13 @@ docker compose cp app:/tmp/paodo-backup "./backup-$(date +%F)"
 docker compose exec app rm -rf /tmp/paodo-backup
 ```
 
+PAODO 0.5.0 and later need Docker Engine 28 or newer, and refuse to start on an older one. Check yours, and update
+Docker first if needed:
+
+```bash
+docker version --format '{{.Server.Version}}'
+```
+
 Then update:
 
 ```bash

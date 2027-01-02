@@ -6,6 +6,7 @@ import { randomUUID } from "crypto";
 import path from "path";
 import { createLogger, exitAfterLogs } from "../logger";
 import { envArgs, type IDockerClient } from "./dockerClient";
+import { dockerVersionProblem } from "./engineVersion";
 import { ImageManager, HASH_LABEL } from "./imageManager";
 import type { IContainerManager, OutputSink } from "../interfaces";
 import {
@@ -1193,13 +1194,24 @@ export class ContainerManager implements IContainerManager {
   }
 
   async assertDockerAvailable(): Promise<void> {
-    const r = await this.docker.cmd("info");
+    const r = await this.docker.cmd("info", "--format", "{{.ServerVersion}}");
     if (r.code !== 0) {
       log.fatal(
         { event: "startup_docker_unavailable", outcome: "process_exit", stderr: r.stderr },
         "Docker is not available. Make sure Docker is running before starting the server.",
       );
       exitAfterLogs(1);
+    }
+    const problem = dockerVersionProblem(r.stdout);
+    if (problem) {
+      log.fatal({ event: "startup_docker_too_old", outcome: "process_exit", version: r.stdout }, problem);
+      exitAfterLogs(1);
+    }
+    if (problem === undefined) {
+      log.warn(
+        { event: "startup_docker_version_unreadable", outcome: "version_not_checked", version: r.stdout },
+        "could not read Docker's version: PAODO needs Docker Engine 28 or newer",
+      );
     }
     try {
       await this.imageManager.ensureImage(CONTAINER_IMAGE, "Dockerfile.workspace", WORKSPACE_IMAGE_SOURCE);
